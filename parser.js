@@ -447,13 +447,15 @@ function smartRename(rawName) {
     }
   }
 
-  // 清掉漏出来的怪东西:Trojan/三网优化/【北美洲】这类大洲标记/丨 后面的协议词(直连/V06/Vless)/全角 ｜,多余空格合并,序号补零
+  // 清掉漏出来的怪东西:Trojan/三网优化/【北美洲】这类大洲标记/丨直连/全角 ｜,多余空格合并,序号补零
+  // 丨 后面的协议词(V06/Vless 等)保留成空格分隔的词,不然同序号节点会撞名;直连是通用连接方式,去掉
   name = name
     .replace(/Trojan/gi, '')
     .replace(/三网优化/g, '')
     .replace(/【[^】]*(?:北美洲|南美洲|欧洲|亚洲|非洲|大洋洲|北美|南美|东亚|东南亚|南亚|中东|北欧|西欧|南欧|东欧|中欧|拉美|中亚|西亚|澳新)[^】]*】/g, '')
-    .replace(/丨(?:直连|V\d+|Vless|Vmess|Trojan|SS|SSR|Hysteria2?|Hy2?|TUIC|AnyTLS|WireGuard|WG|中转|落地|入口|出口)/gi, '')
-    .replace(/[｜丨]/g, '')
+    .replace(/丨直连/g, '')
+    .replace(/丨/g, ' ')
+    .replace(/｜/g, '')
     .replace(/\s+/g, ' ')
     .trim();
   name = name.replace(/(\d+)号/g, function (_, d) { return smartPad2(d); });
