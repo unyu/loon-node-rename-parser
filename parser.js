@@ -1,29 +1,27 @@
 /**
- * 集成解析器:mc2u loon_resource_parser(原版)+ 智能重命名(rename.js + NodeRename)
+ * 集成解析器:mc2u loon_resource_parser(原版)+ 规则改名
  *
  * 基础:mc2u/loon_resource_parser.js(2026-09-22)
  *   - Loon 标准订阅 / URI / Base64 URI / Clash/Mihomo YAML
  *   - 前后缀、去 Emoji、文本替换、关键词排序、关键词排除、自定义 UA、TLS 指纹
  *   - 逐行导入节点与订阅合并、拉取失败回退原订阅
- * 新增:智能重命名(默认开启,smart=false 关掉只做原版的事)
- *   - 地区识别(自动:中文->国旗->英文全称->英文缩写->城市名),地区单独成段
- *   - 格式:旗标 地区 线路 [倍率] [机场],如 🇺🇸 美国 高速03 0.1x LXY
- *   - 倍率归一化(_0.1x、| 0.1x、| x0.1、【2x】、末尾 2x、ˣ² 都认,1x 不标)
- *   - 原生标注(原生Nx)、旗标按地名修正(🇯🇵新加坡->🇸🇬、🇨🇳台湾->🇹🇼)、机场后缀自动识别
- *   - 怪东西清理(通用,不针对某个机场):Trojan/三网优化/所有【】分组标记(如【北美洲】【欧洲】)
- *     /丨 后面的协议词保留成词(V06/Vless 等,直连去掉)/全角 ｜ 丨 作分隔符;
- *     别的订阅有怪东西时,用 文本替换 rename 兜底(每个订阅可单独设)
- *   - 指定机场 provider:名字里没有机场后缀的节点统一补上,如 provider=Pokemon²
- *   - 前后缀 pre/suf:和名字之间缺分隔符时自动补一个(默认空格),带 - _ · 等连接符时直接拼
- *   - 文本替换 rename 支持三种写法:字面 旧:新;正则 /正则/ 或 /正则/i(替换可用 $1 $2 $&);
- *     示例 旧全名=>新全名(从差异推导规则,应用到所有含相同内容的节点)
+ * 新增:规则改名(不做自动识别,所有改名都在设置里配,通用性更强)
+ *   - 文本替换 rename 支持四种写法:
+ *     1. 字面 旧:新(直接写 原节点名:修改后节点名,所有含这段文字的节点都改)
+ *     2. 模板:旧文本里用 $...$ 包裹要保留的文字,新文本用 $...$ 引用 + '...' 插入字面,用 + 连接
+ *        例:🇭🇰【亚洲】$香港03$丨直连 | $0.1x$:$香港03$+'_'+$0.1x$+'  pokemon' -> 香港03_0.1x  pokemon
+ *     3. 正则 /正则/ 或 /正则/i(替换可用 $1 $2 $&);
+ *        例:/【[^】]*】/: 删掉所有【】块
+ *     4. 示例 旧全名=>新全名(从差异推导规则,应用到所有含相同内容的节点)
+ *   - 前后缀 pre/suf:和名字之间缺分隔符时自动补一个空格,带 - _ · 等连接符时直接拼
  *   - 阻止QUIC(blockquic):给 Loon 节点行加 block-quic=true/false
- *   - 输入内容的设置支持空格作分隔符:排序/排除用逗号或空格,保留关键词用 + 或空格
+ *   - 输入内容的设置支持空格作分隔符:排序/排除用逗号或空格
  *   - 文本替换 rename 的旧/新文本里本身就可以有空格(逗号才是规则分隔符)
+ *   - 每个订阅的解析器设置是独立的,不同订阅可以各设各的规则
  *
  * 用法:装成 Loon 插件(见 NodeRename.lpx),或直接把本文件当解析器,
- *   在订阅的 argument= 里写参数,如 argument="out=us&blkey=GPT>AI+NF"
- *   参数也可用中文名和中文值,如 输出格式=英文缩写、显示倍率=否;布尔值可用 是/否、开/关
+ *   在订阅的 argument= 里写参数,如 argument="rename=香港:HK"
+ *   参数也可用中文名,如 文本替换、节点前缀
  */
 var type = $resourceType;
 var pre = "";
@@ -38,21 +36,8 @@ var noCache = false;
 var importNodes = "";
 var tlsProfile = "";
 
-// ---- 智能重命名(新增) ----
-// 总开关;地区输出格式 cn/us/gq/quan;分隔符;显示倍率;标注原生;保留关键词
-var smart = true;
-var outFmt = "cn";
-var smartSep = " ";
-var showMult = true;
-var showNative = true;
-var blkey = "";
-var blkeyList = [];
 // 阻止QUIC(新增):""=不动,"on"=阻止,"off"=不阻止
 var blockquic = "";
-// 指定机场(新增):订阅参数里写 provider=Pokemon² 时,没有机场后缀的节点统一补上这个后缀
-var providerForce = "";
-// 去重:本轮已出现的智能改名,重置见 resetSmartState
-var smartSeen = {};
 var importItemsCache = null;
 var importExcluded = 0;
 var importMerged = false;
@@ -70,8 +55,6 @@ function describeConfig() {
   if (sort) parts.push("节点排序=" + sort);
   if (exc) parts.push("排除节点=" + exc);
   if (tlsProfile && str(tlsProfile).trim() !== "不处理") parts.push("指纹=" + tlsProfile);
-  if (smart) parts.push("智能重命名(输出=" + outFmt + ",分隔符=" + JSON.stringify(smartSep) + (showMult ? "" : ",不显示倍率") + (showNative ? "" : ",不标注原生") + (blkey ? ",保留关键词=" + blkey : "") + (providerForce ? ",指定机场=" + providerForce : "") + ")");
-  else parts.push("智能重命名=关");
   return parts.join("，");
 }
 function logJoin(parts) {
@@ -181,6 +164,13 @@ function parseRename() {
     var from = unescapeRenameText(item.slice(0, colon)).trim();
     var to = unescapeRenameText(item.slice(colon + 1)).trim();
     if (!from) continue;
+    // 模板规则:旧文本里用 $...$ 包裹要保留的文字,新文本用 $...$ 引用 + '...' 插入字面,用 + 连接
+    // 例:🇭🇰【亚洲】$香港03$丨直连 | $0.1x$:$香港03$+'_'+$0.1x$+'  pokemon' -> 香港03_0.1x  pokemon
+    // 直接写 原节点名:修改后节点名 也可以(字面替换,所有含这段文字的节点都改)
+    if (/\$[^$]+\$/.test(from)) {
+      var tpl = parseTemplate(from, to);
+      if (tpl) { renamePairs.push([tpl.match, tpl.replacement, null]); continue; }
+    }
     // 正则规则:旧文本写成 /正则/ 或 /正则/i,替换支持 $1 $2 $& 引用
     // 例:/【[^】]*】/:删掉所有【】块;/丨(\w+)$/:$1 把末尾的 丨V06 变成 V06
     var re = null;
@@ -194,6 +184,36 @@ function parseRename() {
     }
     renamePairs.push([from, to, re]);
   }
+}
+// 模板规则:旧文本里的 $X$ 标出要保留的文字,匹配串就是去掉 $ 后的字面;新文本是
+// $X$ 引用、'Y' 字面(单引号也可是全角 ’)用 + 连接的表达式,求值后得到替换串
+function parseTemplate(from, to) {
+  var caps = [];
+  var m;
+  var capRe = /\$([^$]+)\$/g;
+  while ((m = capRe.exec(from)) !== null) caps.push(m[1]);
+  if (!caps.length) return null;
+  var matchStr = from.replace(/\$/g, '');
+  if (!matchStr) return null;
+  var terms = [];
+  var tokRe = /\$[^$]+\$|'[^']*'|’[^’]*’|[^+]+/g;
+  var t;
+  while ((t = tokRe.exec(to)) !== null) {
+    var term = t[0].trim();
+    if (!term || term === '+') continue;
+    terms.push(term);
+  }
+  if (!terms.length) return null;
+  var out = '';
+  for (var i = 0; i < terms.length; i++) {
+    var term = terms[i];
+    var cm = term.match(/^\$([^$]+)\$$/);
+    if (cm) { out += cm[1]; continue; } // $X$ 引用:保留的文字本身就是 X
+    var qm = term.match(/^'([^']*)'$/) || term.match(/^’([^’]*)’$/);
+    if (qm) { out += qm[1]; continue; } // 'Y' 字面
+    out += term; // 其他原样
+  }
+  return { match: matchStr, replacement: out };
 }
 // 从一对示例(旧全名,新全名)推导替换规则:找最长公共前后缀,中间不同的部分就是要替换的内容
 // 纯插入(旧里没有要删的东西)推不出规则,返回 null;新旧相同也返回 null
@@ -285,10 +305,8 @@ function filterExcludedItems(items) {
 function modifyName(name) {
   var original = str(name);
   var n = original;
-  // 智能重命名(新增):先做地区识别/倍率归一化/原生标注/机场后缀,
-  // 再走原版的去 Emoji -> 文本替换 -> 前缀 -> 后缀,这样用户自己的
-  // 文本替换规则可以继续兜底智能改名漏掉的怪东西
-  if (smart) n = smartRename(n);
+  // 规则改名:去 Emoji -> 文本替换(字面/正则/示例/模板) -> 前缀 -> 后缀,
+  // 所有改名都由设置里的规则决定,不做自动识别
   if (emoji) n = cleanEmoji(n);
   if (rename) n = applyRename(n);
   // 前后缀:直接拼会粘在一起(如 01Pokemon²),而插件输入框会把首尾空格裁掉,
@@ -299,10 +317,10 @@ function modifyName(name) {
   return n;
 }
 
-// 前后缀拼接:名字和前后缀之间缺分隔符时补一个智能分隔符(默认空格);
+// 前后缀拼接:名字和前后缀之间缺分隔符时补一个空格;
 // 前后缀以 - _ · • | / 等连接符开头/结尾时直接拼,不补空格
 function joinAffix(a, b, isPre) {
-  var sep = smartSep || ' ';
+  var sep = ' ';
   if (isPre) {
     // pre 在前:pre 结尾或名字开头已有空白/连接符就直接拼,否则补分隔符
     if (/[\s\-_·•|/]$/.test(a) || /^[\s\-_·•|/]/.test(b)) return a + b;
@@ -313,259 +331,6 @@ function joinAffix(a, b, isPre) {
   return a + sep + b;
 }
 
-// ================= 智能重命名(新增) =================
-// 地区表:格式 ISO:中文:英文全称,旗标由 ISO 推导
-var SMART_REGION_ROWS = [
-  'HK:香港:Hong Kong', 'MO:澳门:Macao', 'TW:台湾:Taiwan', 'JP:日本:Japan',
-  'KR:韩国:Korea', 'SG:新加坡:Singapore', 'US:美国:United States', 'GB:英国:United Kingdom',
-  'FR:法国:France', 'DE:德国:Germany', 'AU:澳大利亚:Australia', 'AE:阿联酋:United Arab Emirates',
-  'AF:阿富汗:Afghanistan', 'AL:阿尔巴尼亚:Albania', 'DZ:阿尔及利亚:Algeria', 'AO:安哥拉:Angola',
-  'AR:阿根廷:Argentina', 'AM:亚美尼亚:Armenia', 'AT:奥地利:Austria', 'AZ:阿塞拜疆:Azerbaijan',
-  'BH:巴林:Bahrain', 'BD:孟加拉国:Bangladesh', 'BY:白俄罗斯:Belarus', 'BE:比利时:Belgium',
-  'BZ:伯利兹:Belize', 'BJ:贝宁:Benin', 'BT:不丹:Bhutan', 'BO:玻利维亚:Bolivia',
-  'BA:波斯尼亚和黑塞哥维那:Bosnia and Herzegovina', 'BW:博茨瓦纳:Botswana', 'BR:巴西:Brazil',
-  'BN:文莱:Brunei', 'BG:保加利亚:Bulgaria', 'BF:布基纳法索:Burkina Faso', 'BI:布隆迪:Burundi',
-  'KH:柬埔寨:Cambodia', 'CM:喀麦隆:Cameroon', 'CA:加拿大:Canada', 'CV:佛得角:Cape Verde',
-  'CL:智利:Chile', 'CO:哥伦比亚:Colombia', 'CR:哥斯达黎加:Costa Rica', 'HR:克罗地亚:Croatia',
-  'CY:塞浦路斯:Cyprus', 'CZ:捷克:Czech Republic', 'DK:丹麦:Denmark', 'DJ:吉布提:Djibouti',
-  'DO:多米尼加:Dominican Republic', 'EC:厄瓜多尔:Ecuador', 'EG:埃及:Egypt', 'SV:萨尔瓦多:El Salvador',
-  'EE:爱沙尼亚:Estonia', 'ET:埃塞俄比亚:Ethiopia', 'FJ:斐济:Fiji', 'FI:芬兰:Finland',
-  'GA:加蓬:Gabon', 'GE:格鲁吉亚:Georgia', 'GH:加纳:Ghana', 'GR:希腊:Greece',
-  'GT:危地马拉:Guatemala', 'GN:几内亚:Guinea', 'HT:海地:Haiti', 'HN:洪都拉斯:Honduras',
-  'HU:匈牙利:Hungary', 'IS:冰岛:Iceland', 'IN:印度:India', 'ID:印尼:Indonesia',
-  'IR:伊朗:Iran', 'IQ:伊拉克:Iraq', 'IE:爱尔兰:Ireland', 'IL:以色列:Israel',
-  'IT:意大利:Italy', 'JM:牙买加:Jamaica', 'JO:约旦:Jordan', 'KZ:哈萨克斯坦:Kazakhstan',
-  'KE:肯尼亚:Kenya', 'KW:科威特:Kuwait', 'KG:吉尔吉斯斯坦:Kyrgyzstan', 'LA:老挝:Laos',
-  'LV:拉脱维亚:Latvia', 'LB:黎巴嫩:Lebanon', 'LY:利比亚:Libya', 'LT:立陶宛:Lithuania',
-  'LU:卢森堡:Luxembourg', 'MG:马达加斯加:Madagascar', 'MW:马拉维:Malawi', 'MY:马来西亚:Malaysia',
-  'MV:马尔代夫:Maldives', 'ML:马里:Mali', 'MT:马耳他:Malta', 'MU:毛里求斯:Mauritius',
-  'MX:墨西哥:Mexico', 'MD:摩尔多瓦:Moldova', 'MC:摩纳哥:Monaco', 'MN:蒙古:Mongolia',
-  'MA:摩洛哥:Morocco', 'MZ:莫桑比克:Mozambique', 'MM:缅甸:Myanmar', 'NA:纳米比亚:Namibia',
-  'NP:尼泊尔:Nepal', 'NL:荷兰:Netherlands', 'NZ:新西兰:New Zealand', 'NI:尼加拉瓜:Nicaragua',
-  'NE:尼日尔:Niger', 'NG:尼日利亚:Nigeria', 'KP:朝鲜:North Korea', 'NO:挪威:Norway',
-  'OM:阿曼:Oman', 'PK:巴基斯坦:Pakistan', 'PA:巴拿马:Panama', 'PY:巴拉圭:Paraguay',
-  'PE:秘鲁:Peru', 'PH:菲律宾:Philippines', 'PL:波兰:Poland', 'PT:葡萄牙:Portugal',
-  'QA:卡塔尔:Qatar', 'RO:罗马尼亚:Romania', 'RU:俄罗斯:Russia', 'SA:沙特阿拉伯:Saudi Arabia',
-  'SN:塞内加尔:Senegal', 'RS:塞尔维亚:Serbia', 'SK:斯洛伐克:Slovakia', 'SI:斯洛文尼亚:Slovenia',
-  'SO:索马里:Somalia', 'ZA:南非:South Africa', 'ES:西班牙:Spain', 'LK:斯里兰卡:Sri Lanka',
-  'SD:苏丹:Sudan', 'SE:瑞典:Sweden', 'CH:瑞士:Switzerland', 'SY:叙利亚:Syria',
-  'TZ:坦桑尼亚:Tanzania', 'TH:泰国:Thailand', 'TG:多哥:Togo', 'TN:突尼斯:Tunisia',
-  'TR:土耳其:Turkey', 'TM:土库曼斯坦:Turkmenistan', 'UA:乌克兰:Ukraine', 'UY:乌拉圭:Uruguay',
-  'UZ:乌兹别克斯坦:Uzbekistan', 'VE:委内瑞拉:Venezuela', 'VN:越南:Vietnam', 'YE:也门:Yemen',
-  'ZM:赞比亚:Zambia', 'ZW:津巴布韦:Zimbabwe', 'AD:安道尔:Andorra', 'LI:列支敦士登:Liechtenstein',
-  'SM:圣马力诺:San Marino', 'VA:梵蒂冈:Vatican', 'CU:古巴:Cuba', 'RE:留尼汪:Reunion',
-  'GU:关岛:Guam', 'CW:库拉索:Curacao', 'SC:塞舌尔:Seychelles', 'GI:直布罗陀:Gibraltar',
-  'FO:法罗群岛:Faroe Islands', 'BM:百慕大:Bermuda', 'TL:东帝汶:Timor-Leste',
-];
-var smartByISO = {}, smartByZH = {}, smartByEN = {};
-SMART_REGION_ROWS.forEach(function (row) {
-  var p = row.split(':');
-  var rec = { iso: p[0], zh: p[1], en: p[2] };
-  rec.flag = String.fromCodePoint(0x1F1E6 + p[0].charCodeAt(0) - 65) +
-             String.fromCodePoint(0x1F1E6 + p[0].charCodeAt(1) - 65);
-  smartByISO[p[0]] = rec;
-  smartByZH[p[1]] = rec;
-  smartByEN[p[2].toLowerCase()] = rec;
-});
-var SMART_ALIAS_ISO = {
-  UK: 'GB', USA: 'US', America: 'US', England: 'GB', GreatBritain: 'GB',
-  Holland: 'NL', SouthKorea: 'KR', NorthKorea: 'KP', Czechia: 'CZ',
-  Swaziland: 'SZ', Burma: 'MM', Macao: 'MO', Macau: 'MO',
-};
-// 城市名 -> ISO(用于识别只有城市名的节点,如 伦敦01 / 东京01)
-var SMART_CITY_ISO = {
-  '伦敦': 'GB', 'London': 'GB', '东京': 'JP', 'Tokyo': 'JP', '大阪': 'JP', 'Osaka': 'JP',
-  '首尔': 'KR', 'Seoul': 'KR', '春川': 'KR', 'Chuncheon': 'KR', '新加坡': 'SG', '狮城': 'SG',
-  '香港': 'HK', '台湾': 'TW', '台北': 'TW', 'Taipei': 'TW', '曼谷': 'TH', 'Bangkok': 'TH',
-  '巴黎': 'FR', 'Paris': 'FR', '法兰克福': 'DE', 'Frankfurt': 'DE', '莫斯科': 'RU', 'Moscow': 'RU',
-  '孟买': 'IN', 'Mumbai': 'IN', '迪拜': 'AE', 'Dubai': 'AE', '雅加达': 'ID', 'Jakarta': 'ID',
-  '悉尼': 'AU', 'Sydney': 'AU', '墨尔本': 'AU', 'Melbourne': 'AU', '洛杉矶': 'US', 'Los Angeles': 'US',
-  '西雅图': 'US', 'Seattle': 'US', '纽约': 'US', 'New York': 'US', '芝加哥': 'US', 'Chicago': 'US',
-  '硅谷': 'US', 'San Jose': 'US', '波特兰': 'US', 'Portland': 'US', '凤凰城': 'US', 'Phoenix': 'US',
-  '圣何塞': 'US', '达拉斯': 'US', 'Dallas': 'US', '迈阿密': 'US', 'Miami': 'US',
-  '胡志明': 'VN', '河内': 'VN', '吉隆坡': 'MY', 'Kuala Lumpur': 'MY', '马尼拉': 'PH', 'Manila': 'PH',
-  '韩': 'KR',
-};
-var SMART_ZH_KEYS = Object.keys(smartByZH).sort(function (a, b) { return b.length - a.length; });
-var SMART_EN_KEYS = Object.keys(smartByEN).sort(function (a, b) { return b.length - a.length; });
-
-// 机场后缀:通用规则,末尾 . XXX(2-15 个字符,含大写字母或 ¹²,或 >=4 个小写字母),且不是常见顶级域名
-var SMART_PROVIDER_RE = /\.\s*(LXY2?|JiSu|Pokemon[¹²])\s*$/;
-var SMART_PROVIDER_GENERIC_RE = /\.\s*([A-Za-z][A-Za-z0-9¹²]{1,14})\s*$/;
-var SMART_PROVIDER_TLD = { com: 1, net: 1, org: 1, io: 1, co: 1, xyz: 1, top: 1, cc: 1, me: 1, site: 1, online: 1, cloud: 1, app: 1, dev: 1, info: 1, biz: 1, us: 1, uk: 1, jp: 1, sg: 1, hk: 1, tw: 1, kr: 1, de: 1, fr: 1 };
-
-// 倍率写法:_0.1x、| 0.1x、| x0.1、【2x】、末尾 2x、ˣ²
-var SMART_MULT_RES = [
-  /_(\d+(?:\.\d+)?)\s*(?:x|X|×|倍)/,
-  /\|\s*(\d+(?:\.\d+)?)\s*(?:x|X|×|倍)/,
-  /\|\s*[xX×](\d+(?:\.\d+)?)/,
-  /【(\d+(?:\.\d+)?)\s*(?:x|X|×|倍)】/,
-  /(?:倍率\s*[xX×]?\s*)?(\d+(?:\.\d+)?)\s*(?:x|X|×|倍)\s*$/,
-  /[ˣ]([²³⁴⁵⁶⁷⁸⁹¹⁰]+)/,
-];
-var SMART_SUPERSCRIPT_MAP = { '²': 2, '³': 3, '⁴': 4, '⁵': 5, '⁶': 6, '⁷': 7, '⁸': 8, '⁹': 9, '¹⁰': 10, '²⁰': 20, '³⁰': 30, '⁴⁰': 40, '⁵⁰': 50 };
-
-function smartPad2(n) { n = parseInt(n, 10); return (n < 10 ? '0' : '') + n; }
-
-// 地区识别:自动顺序 中文国家名 -> 国旗 -> 英文全称 -> 英文缩写 -> 城市名
-function smartDetectRegion(name) {
-  var i, idx, c, mu;
-  for (i = 0; i < SMART_ZH_KEYS.length; i++) {
-    idx = name.indexOf(SMART_ZH_KEYS[i]);
-    if (idx !== -1) return { rec: smartByZH[SMART_ZH_KEYS[i]], index: idx, word: SMART_ZH_KEYS[i], keep: false };
-  }
-  var mf = name.match(/([\u{1F1E6}-\u{1F1FF}]{2})/u);
-  if (mf) {
-    var iso = String.fromCharCode(mf[1].codePointAt(0) - 0x1F1E6 + 65) +
-              String.fromCharCode(mf[1].codePointAt(2) - 0x1F1E6 + 65);
-    if (smartByISO[iso]) return { rec: smartByISO[iso], index: mf.index, word: mf[1], keep: false };
-  }
-  for (i = 0; i < SMART_EN_KEYS.length; i++) {
-    idx = name.toLowerCase().indexOf(SMART_EN_KEYS[i]);
-    if (idx !== -1) return { rec: smartByEN[SMART_EN_KEYS[i]], index: idx, word: SMART_EN_KEYS[i], keep: false };
-  }
-  var reEn = /\b([A-Z]{2})(?![a-z])/g;
-  while ((mu = reEn.exec(name)) !== null) {
-    var code = mu[1];
-    if (SMART_ALIAS_ISO[code]) code = SMART_ALIAS_ISO[code];
-    if (smartByISO[code]) return { rec: smartByISO[code], index: mu.index, word: mu[1], keep: false };
-  }
-  var cities = Object.keys(SMART_CITY_ISO);
-  for (c = 0; c < cities.length; c++) {
-    var cidx = name.indexOf(cities[c]);
-    if (cidx !== -1) return { rec: smartByISO[SMART_CITY_ISO[cities[c]]], index: cidx, word: cities[c], keep: true };
-  }
-  return { rec: null, index: -1, word: '' };
-}
-
-function smartRenderRegion(rec) {
-  if (!rec) return '';
-  var f = (outFmt || 'cn').toLowerCase();
-  if (f === 'us' || f === 'en') return rec.iso;
-  if (f === 'quan') return rec.en;
-  if (f === 'gq' || f === 'flag') return '';
-  return rec.zh;
-}
-
-// 解析保留关键词:分隔符支持 + 和空格,支持 A>B 改名
-function parseBlkey() {
-  blkeyList = [];
-  if (!blkey) return;
-  var items = str(blkey).split(/[+\s]+/);
-  for (var i = 0; i < items.length; i++) {
-    var item = items[i].trim();
-    if (!item) continue;
-    var parts = item.split('>');
-    var src = parts[0], dst = parts[1] || parts[0];
-    if (src) blkeyList.push([src, dst]);
-  }
-}
-
-function resetSmartState() { smartSeen = {}; }
-
-// 单个节点名的智能重命名,返回改写后的名字;识别不到地区时返回原名
-function smartRename(rawName) {
-  var original = str(rawName || '').trim();
-  var name = original;
-  if (!name) return original;
-
-  var flag = '';
-  var mFlag = name.match(/^([\u{1F1E6}-\u{1F1FF}]{2})/u);
-  if (mFlag) { flag = mFlag[1]; name = name.slice(mFlag[0].length).trim(); }
-
-  var provider = '';
-  var mProv = name.match(SMART_PROVIDER_RE);
-  if (!mProv) {
-    var mGen = name.match(SMART_PROVIDER_GENERIC_RE);
-    if (mGen && !SMART_PROVIDER_TLD[mGen[1].toLowerCase()] && (/[A-Z¹²]/.test(mGen[1]) || mGen[1].length >= 4)) mProv = mGen;
-  }
-  if (mProv) { provider = mProv[1]; name = name.slice(0, mProv.index).trim(); }
-  // 名字里没有机场后缀时,用参数里指定的机场名补上(如 provider=Pokemon²)
-  if (!provider && providerForce) provider = providerForce;
-
-  var native = false;
-  if (name.indexOf('原生') !== -1) { native = true; name = name.replace(/原生/g, '').trim(); }
-
-  var mult = 1;
-  for (var i = 0; i < SMART_MULT_RES.length; i++) {
-    var mm = name.match(SMART_MULT_RES[i]);
-    if (mm) {
-      if (i === SMART_MULT_RES.length - 1) mult = SMART_SUPERSCRIPT_MAP[mm[1]] || parseFloat(mm[1]) || 1;
-      else mult = parseFloat(mm[1]);
-      name = name.replace(SMART_MULT_RES[i], '').trim();
-      break;
-    }
-  }
-
-  // 保留关键词(blkey)优先,支持 A>B 改名
-  var keepKeys = [];
-  for (var k = 0; k < blkeyList.length; k++) {
-    var src = blkeyList[k][0], dst = blkeyList[k][1];
-    if (src && name.indexOf(src) !== -1) {
-      keepKeys.push(dst);
-      name = name.replace(src, '').trim();
-    }
-  }
-
-  // 清掉漏出来的怪东西:Trojan/三网优化/【】分组标记/丨直连/全角 ｜,多余空格合并,序号补零
-  // 【】分组标记通用去掉(倍率【2x】已在前面提取完,剩下的都是分组标记);
-  // 丨 后面的协议词(V06/Vless 等)保留成空格分隔的词,不然同序号节点会撞名;
-  // 直连是通用连接方式,单独成词时去掉
-  name = name
-    .replace(/Trojan/gi, '')
-    .replace(/三网优化/g, '')
-    .replace(/【[^】]*】/g, '')
-    .replace(/丨直连/g, '')
-    .replace(/丨/g, ' ')
-    .replace(/｜/g, '')
-    .replace(/(^|\s)直连(?=\s|$)/g, '$1')
-    .replace(/\s+/g, ' ')
-    .trim();
-  name = name.replace(/(\d+)号/g, function (_, d) { return smartPad2(d); });
-  name = name.replace(/([^\d.])(\d)$/, function (_, a, d) { return a + smartPad2(d); });
-
-  var det = smartDetectRegion(name);
-  var rec = null;
-  if (det.rec) {
-    rec = det.rec;
-    // 城市名识别到的地区,城市词保留在线路里(如 伦敦01 -> 英国 伦敦01)
-    if (!det.keep) {
-      name = (name.slice(0, det.index) + ' ' + name.slice(det.index + det.word.length)).replace(/\s+/g, ' ').trim();
-      name = name.replace(/^[-_·•\s]+|[-_·•\s]+$/g, '').trim();
-    }
-  } else if (flag) {
-    // 没认出地区词,用旗标反推(并修正错配的旗标)
-    var iso = String.fromCharCode(flag.codePointAt(0) - 0x1F1E6 + 65) +
-              String.fromCharCode(flag.codePointAt(2) - 0x1F1E6 + 65);
-    if (smartByISO[iso]) rec = smartByISO[iso];
-  }
-  if (!rec) return original;
-
-  var sep = smartSep || ' ';
-  var tokens = [];
-  tokens.push(rec.flag);
-  var region = smartRenderRegion(rec);
-  if (region) tokens.push(region);
-  if (name) tokens.push(name);
-  var lineIdx = tokens.length - 1;
-  if (keepKeys.length) tokens = tokens.concat(keepKeys);
-  // 倍率:1x 不显示;原生节点且标注原生开时显示 原生Nx(如 原生2x),无倍率时只显示 原生;原生标注只在显示倍率开启时生效
-  if (showMult && mult !== 1) {
-    tokens.push((native && showNative ? '原生' : '') + mult + 'x');
-  } else if (showMult && native && showNative) {
-    tokens.push('原生');
-  }
-  if (provider) tokens.push(provider);
-  var built = tokens.filter(function (t) { return t !== ''; }).join(sep);
-
-  // 去重:重名加 (2)(3),插在线路名后面
-  if (smartSeen[built] === undefined) { smartSeen[built] = 1; return built; }
-  smartSeen[built] += 1;
-  var n = smartSeen[built];
-  var out2 = tokens.slice();
-  out2.splice(lineIdx + 1, 0, '(' + n + ')');
-  return out2.filter(function (t) { return t !== ''; }).join(sep);
-}
 function base64DecodeUnicode(s) {
   try {
     var binary = atob(s);
@@ -674,6 +439,7 @@ function processLoonStyle(text) {
   var uriRenamed = 0;
   var profileForced = 0;
   var uriProfileForced = 0;
+  var quicForced = 0;
   var unnamedCount = 0;
   for (var i = 0; i < lines.length; i++) {
     var trimmed = lines[i].trim();
@@ -716,6 +482,7 @@ function processLoonStyle(text) {
       var forcedQuicValue = forceLoonBlockQuic(nodeValue, forcedQuic);
       if (forcedQuicValue !== null && forcedQuicValue !== nodeValue) {
         nodeValue = forcedQuicValue;
+        quicForced++;
       }
     }
     items.push({ index: items.length, name: nodeName, value: nodeValue, line: nodeName + separator + nodeValue });
@@ -740,7 +507,7 @@ function processLoonStyle(text) {
   processResultMeta.nodeCount = keptItems.length + imports.length + unnamedCount;
   processResultMeta.subCount = keptItems.length + unnamedCount;
   processResultMeta.excluded = excluded;
-  if (!renamed && !uriRenamed && !uriNormalized && !profileForced && !uriProfileForced && !hasNameMutation() && !hasSort && !hasExcludeConfig() && !imports.length) {
+  if (!renamed && !uriRenamed && !uriNormalized && !profileForced && !uriProfileForced && !quicForced && !hasNameMutation() && !hasSort && !hasExcludeConfig() && !imports.length) {
     console.log("[解析器]" + logTag() + "[Loon] 订阅节点=" + slots.length + "，处理=原样透传");
     return raw;
   }
@@ -2333,7 +2100,6 @@ function processClashYaml(text) {
 function processResource(content) {
   var raw = normalizeText(content);
   uriConvertReset();
-  resetSmartState();
   var trimmed = raw.trim();
   if (!trimmed) {
     processResultMeta.reason = "empty-response";
@@ -3029,17 +2795,14 @@ function buildUriItem(rawLine, forcedProfile) {
     }
     arg = parsed;
   }
-  // 参数名可用中文,也可用英文(与独立版 parser.js 保持一致)
+  // 参数名可用中文,也可用英文
   var CN_NAME = {
-    '输出格式': 'out', '地区格式': 'out', '智能重命名': 'smart',
-    '分隔符': 'sep', '显示倍率': 'bl', '倍率': 'bl',
-    '标注原生': 'native', '原生': 'native', '保留关键词': 'blkey', '关键词': 'blkey',
-    '指定机场': 'provider', '机场名': 'provider', '机场': 'provider',
     '节点前缀': 'pre', '前缀': 'pre', '节点后缀': 'suf', '后缀': 'suf',
     '文本替换': 'rename', '节点排序': 'sort', '排序': 'sort',
     '排除节点': 'exc', '排除': 'exc', '去除Emoji': 'emoji', '去Emoji': 'emoji',
     '自定义UA': 'ua', '禁用缓存': 'noCache', '导入节点': 'importNodes',
     'TLS指纹': 'tlsProfile', '超时配置': 'timeout', '超时': 'timeout',
+    '阻止QUIC': 'blockquic', '阻止Quic': 'blockquic',
   };
   if (arg && typeof arg === "object") {
     var normArg = {};
@@ -3056,31 +2819,15 @@ function buildUriItem(rawLine, forcedProfile) {
     if (arg.noCache !== undefined) noCache = bool(arg.noCache);
     if (arg.importNodes !== undefined) importNodes = str(arg.importNodes);
     if (arg.tlsProfile !== undefined) tlsProfile = str(arg.tlsProfile);
-    // 智能重命名(新增)
-    if (arg.smart !== undefined) smart = bool(arg.smart);
-    if (arg.out !== undefined) {
-      var of = str(arg.out).trim();
-      var outMap = { '中文': 'cn', '英文缩写': 'us', '仅国旗': 'gq', '国旗': 'gq', '英文全称': 'quan', 'cn': 'cn', 'us': 'us', 'en': 'us', 'gq': 'gq', 'flag': 'gq', 'quan': 'quan' };
-      outFmt = outMap[of] || outMap[of.toLowerCase()] || 'cn';
-    }
-    if (arg.sep !== undefined) smartSep = str(arg.sep);
-    if (arg.bl !== undefined) showMult = bool(arg.bl);
-    if (arg.native !== undefined) showNative = bool(arg.native);
-    if (arg.blkey !== undefined) blkey = str(arg.blkey);
-    if (arg.provider !== undefined) providerForce = str(arg.provider).trim();
     if (arg.blockquic !== undefined) {
       var bq = str(arg.blockquic).trim();
       var bqMap = { '开': 'on', '关': 'off', '阻止': 'on', '不阻止': 'off', '不动': '', '': '' };
       blockquic = bqMap[bq] !== undefined ? bqMap[bq] : bq.toLowerCase();
     }
   }
-  // 分隔符为空时回到默认空格(插件 [Argument] 的 input 可能传回空串)
-  if (!smartSep) smartSep = " ";
   parseRename();
   parseSort();
   parseExclude();
-  parseBlkey();
-  resetSmartState();
   logStartupOnce();
   if (ua && type === 1) refetchWithUserAgent();
   else finish(typeof $resource !== "undefined" ? $resource : "");
