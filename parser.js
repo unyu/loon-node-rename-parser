@@ -10,8 +10,11 @@
  *   - 格式:旗标 地区 线路 [倍率] [机场],如 🇺🇸 美国 高速03 0.1x LXY
  *   - 倍率归一化(_0.1x、| 0.1x、| x0.1、【2x】、末尾 2x、ˣ² 都认,1x 不标)
  *   - 原生标注(原生Nx)、旗标按地名修正(🇯🇵新加坡->🇸🇬、🇨🇳台湾->🇹🇼)、机场后缀自动识别
- *   - 怪东西清理:Trojan/三网优化/【北美洲】这类大洲标记/丨｜ 后面的协议词(直连/V06/Vless)
+ *   - 怪东西清理(通用,不针对某个机场):Trojan/三网优化/所有【】分组标记(如【北美洲】【欧洲】)
+ *     /丨 后面的协议词保留成词(V06/Vless 等,直连去掉)/全角 ｜ 丨 作分隔符;
+ *     别的订阅有怪东西时,用 文本替换 rename 兜底(每个订阅可单独设)
  *   - 指定机场 provider:名字里没有机场后缀的节点统一补上,如 provider=Pokemon²
+ *   - 前后缀 pre/suf:和名字之间缺分隔符时自动补一个(默认空格),带 - _ · 等连接符时直接拼
  *   - 保留关键词 blkey(支持 A>B 改名)、重名加 (2)(3)
  *   - 阻止QUIC(blockquic):给 Loon 节点行加 block-quic=true/false
  *   - 输入内容的设置支持空格作分隔符:排序/排除用逗号或空格,保留关键词用 + 或空格
@@ -247,10 +250,26 @@ function modifyName(name) {
   if (smart) n = smartRename(n);
   if (emoji) n = cleanEmoji(n);
   if (rename) n = applyRename(n);
-  if (pre) n = pre + n;
-  if (suf) n = n + suf;
+  // 前后缀:直接拼会粘在一起(如 01Pokemon²),而插件输入框会把首尾空格裁掉,
+  // 所以前后缀和名字之间没有分隔符时自动补一个智能分隔符;前后缀本身带 - _ · 等连接符时直接拼
+  if (pre) n = joinAffix(pre, n, true);
+  if (suf) n = joinAffix(n, suf, false);
   if (!n.trim() && original.trim()) return original;
   return n;
+}
+
+// 前后缀拼接:名字和前后缀之间缺分隔符时补一个智能分隔符(默认空格);
+// 前后缀以 - _ · • | / 等连接符开头/结尾时直接拼,不补空格
+function joinAffix(a, b, isPre) {
+  var sep = smartSep || ' ';
+  if (isPre) {
+    // pre 在前:pre 结尾或名字开头已有空白/连接符就直接拼,否则补分隔符
+    if (/[\s\-_·•|/]$/.test(a) || /^[\s\-_·•|/]/.test(b)) return a + b;
+    return a + sep + b;
+  }
+  // suf 在后:名字结尾或 suf 开头已有空白/连接符就直接拼,否则补分隔符
+  if (/[\s\-_·•|/]$/.test(a) || /^[\s\-_·•|/]/.test(b)) return a + b;
+  return a + sep + b;
 }
 
 // ================= 智能重命名(新增) =================
@@ -447,15 +466,18 @@ function smartRename(rawName) {
     }
   }
 
-  // 清掉漏出来的怪东西:Trojan/三网优化/【北美洲】这类大洲标记/丨直连/全角 ｜,多余空格合并,序号补零
-  // 丨 后面的协议词(V06/Vless 等)保留成空格分隔的词,不然同序号节点会撞名;直连是通用连接方式,去掉
+  // 清掉漏出来的怪东西:Trojan/三网优化/【】分组标记/丨直连/全角 ｜,多余空格合并,序号补零
+  // 【】分组标记通用去掉(倍率【2x】已在前面提取完,剩下的都是分组标记);
+  // 丨 后面的协议词(V06/Vless 等)保留成空格分隔的词,不然同序号节点会撞名;
+  // 直连是通用连接方式,单独成词时去掉
   name = name
     .replace(/Trojan/gi, '')
     .replace(/三网优化/g, '')
-    .replace(/【[^】]*(?:北美洲|南美洲|欧洲|亚洲|非洲|大洋洲|北美|南美|东亚|东南亚|南亚|中东|北欧|西欧|南欧|东欧|中欧|拉美|中亚|西亚|澳新)[^】]*】/g, '')
+    .replace(/【[^】]*】/g, '')
     .replace(/丨直连/g, '')
     .replace(/丨/g, ' ')
     .replace(/｜/g, '')
+    .replace(/(^|\s)直连(?=\s|$)/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
   name = name.replace(/(\d+)号/g, function (_, d) { return smartPad2(d); });

@@ -172,6 +172,16 @@ check('原生无倍率只显示原生(不标1x)', renameOne('🇺🇸美国01原
 check('指定机场不覆盖已有后缀', renameOne('🇺🇸美国高速03_0.1x. LXY', { provider: 'Pokemon²' }), '🇺🇸 美国 高速03 0.1x LXY');
 check('指定机场中文参数', renameOne('🇺🇸美国【北美洲】01丨直连原生2x', { '指定机场': 'Pokemon²' }), '🇺🇸 美国 01 原生2x Pokemon²');
 check('｜推特专线保留线路名', renameOne('🇹🇼台湾｜推特专线. JiSu', {}), '🇹🇼 台湾 推特专线 JiSu');
+check('【】通用去掉:欧洲', renameOne('🇪🇺德国【欧洲】01', {}), '🇩🇪 德国 01');
+check('【】通用去掉:亚太', renameOne('🇸🇬新加坡【亚太】02', {}), '🇸🇬 新加坡 02');
+check('直连单独成词去掉', renameOne('🇯🇵日本02 直连', {}), '🇯🇵 日本 02');
+
+// ---------- 11. 前后缀自动补分隔符 ----------
+console.log('=== 11. 前后缀自动补分隔符 ===');
+check('suf 无空格自动补空格', renameOne('🇺🇸美国高速03_0.1x. LXY', { suf: 'Pokemon²' }), '🇺🇸 美国 高速03 0.1x LXY Pokemon²');
+check('suf 带 - 直接拼', renameOne('🇺🇸美国高速03_0.1x. LXY', { suf: '-专线' }), '🇺🇸 美国 高速03 0.1x LXY-专线');
+check('pre 带 - 直接拼', renameOne('🇺🇸美国高速03_0.1x. LXY', { pre: 'VIP-' }), 'VIP-🇺🇸 美国 高速03 0.1x LXY');
+check('pre 无空格自动补空格', renameOne('🇺🇸美国高速03_0.1x. LXY', { pre: 'VIP' }), 'VIP 🇺🇸 美国 高速03 0.1x LXY');
 
 console.log(`\n通过 ${pass} / 失败 ${fail}`);
 process.exit(fail ? 1 : 0);
