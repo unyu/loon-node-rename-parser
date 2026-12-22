@@ -1,22 +1,15 @@
 /**
- * 集成解析器:mc2u loon_resource_parser(原版)+ 规则改名
+ * 集成解析器:mc2u loon_resource_parser(原版)+ 空格支持
  *
  * 基础:mc2u/loon_resource_parser.js(2026-09-22)
  *   - Loon 标准订阅 / URI / Base64 URI / Clash/Mihomo YAML
  *   - 前后缀、去 Emoji、文本替换、关键词排序、关键词排除、自定义 UA、TLS 指纹
  *   - 逐行导入节点与订阅合并、拉取失败回退原订阅
- * 新增:规则改名(不做自动识别,所有改名都在设置里配,通用性更强)
- *   - 文本替换 rename 支持四种写法:
- *     1. 字面 旧:新(直接写 原节点名:修改后节点名,所有含这段文字的节点都改)
- *     2. 模板:旧文本里用 $...$ 包裹要保留的文字,新文本用 $...$ 引用 + '...' 插入字面,用 + 连接
- *        例:🇭🇰【亚洲】$香港03$丨直连 | $0.1x$:$香港03$+'_'+$0.1x$+'  pokemon' -> 香港03_0.1x  pokemon
- *     3. 正则 /正则/ 或 /正则/i(替换可用 $1 $2 $&);
- *        例:/【[^】]*】/: 删掉所有【】块
- *     4. 示例 旧全名=>新全名(从差异推导规则,应用到所有含相同内容的节点)
+ * 新增(仅空格支持):
+ *   - 文本替换 rename:字面 旧:新,旧文本和新文本里本身就可以有空格(逗号才是规则分隔符)
+ *   - 排序/排除:关键词用英文逗号或空格分隔都可以
  *   - 前后缀 pre/suf:和名字之间缺分隔符时自动补一个空格,带 - _ · 等连接符时直接拼
- *   - 阻止QUIC(blockquic):给 Loon 节点行加 block-quic=true/false
- *   - 输入内容的设置支持空格作分隔符:排序/排除用逗号或空格
- *   - 文本替换 rename 的旧/新文本里本身就可以有空格(逗号才是规则分隔符)
+ *   - 多个空格不合并,原样保留
  *   - 每个订阅的解析器设置是独立的,不同订阅可以各设各的规则
  *
  * 用法:装成 Loon 插件(见 NodeRename.lpx),或直接把本文件当解析器,
@@ -36,8 +29,6 @@ var noCache = false;
 var importNodes = "";
 var tlsProfile = "";
 
-// 阻止QUIC(新增):""=不动,"on"=阻止,"off"=不阻止
-var blockquic = "";
 var importItemsCache = null;
 var importExcluded = 0;
 var importMerged = false;
@@ -93,7 +84,6 @@ function cleanEmoji(text) {
   return str(text)
     .replace(/[\u{1F1E0}-\u{1F1FF}]|[\u{1F300}-\u{1FAFF}]|[\u{1FB00}-\u{1FBFF}]|[\u{2600}-\u{27BF}]/gu, "")
     .replace(/[\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u2069\uFE00-\uFE0F\uFEFF]/g, "")
-    .replace(/\s+/g, " ")
     .trim();
 }
 var renamePairs = [];
@@ -149,94 +139,17 @@ function parseRename() {
   for (var i = 0; i < items.length; i++) {
     var item = items[i];
     if (!item) continue;
-    // 示例规则:旧全名=>新全名,从两者差异推导替换规则,应用到所有含相同内容的节点
-    // 例:🇺🇸美国01原生丨直连=>🇺🇸美国01原生,推导出删掉 丨直连,所有含 丨直连 的节点都删
-    var arrow = item.indexOf('=>');
-    var colon = indexOfUnescaped(item, ":");
-    if (arrow !== -1 && (colon === -1 || arrow < colon)) {
-      var oldFull = unescapeRenameText(item.slice(0, arrow)).trim();
-      var newFull = unescapeRenameText(item.slice(arrow + 2)).trim();
-      var derived = deriveRenameRule(oldFull, newFull);
-      if (derived) renamePairs.push(derived);
-      continue;
-    }
-    if (colon === -1) continue;
-    var from = unescapeRenameText(item.slice(0, colon)).trim();
-    var to = unescapeRenameText(item.slice(colon + 1)).trim();
-    if (!from) continue;
-    // 模板规则:旧文本里用 $...$ 包裹要保留的文字,新文本用 $...$ 引用 + '...' 插入字面,用 + 连接
-    // 例:🇭🇰【亚洲】$香港03$丨直连 | $0.1x$:$香港03$+'_'+$0.1x$+'  pokemon' -> 香港03_0.1x  pokemon
-    // 直接写 原节点名:修改后节点名 也可以(字面替换,所有含这段文字的节点都改)
-    if (/\$[^$]+\$/.test(from)) {
-      var tpl = parseTemplate(from, to);
-      if (tpl) { renamePairs.push([tpl.match, tpl.replacement, null]); continue; }
-    }
-    // 正则规则:旧文本写成 /正则/ 或 /正则/i,替换支持 $1 $2 $& 引用
-    // 例:/【[^】]*】/:删掉所有【】块;/丨(\w+)$/:$1 把末尾的 丨V06 变成 V06
-    var re = null;
-    var mRe = from.match(/^\/(.+)\/([a-z]*)$/);
-    if (mRe) {
-      try {
-        var flags = 'g';
-        if (mRe[2].indexOf('i') !== -1) flags += 'i';
-        re = new RegExp(mRe[1], flags);
-      } catch (e) { re = null; }
-    }
-    renamePairs.push([from, to, re]);
+    var idx = indexOfUnescaped(item, ":");
+    if (idx === -1) continue;
+    var from = unescapeRenameText(item.slice(0, idx)).trim();
+    var to = unescapeRenameText(item.slice(idx + 1)).trim();
+    if (from) renamePairs.push([from, to]);
   }
-}
-// 模板规则:旧文本里的 $X$ 标出要保留的文字,匹配串就是去掉 $ 后的字面;新文本是
-// $X$ 引用、'Y' 字面(单引号也可是全角 ’)用 + 连接的表达式,求值后得到替换串
-function parseTemplate(from, to) {
-  var caps = [];
-  var m;
-  var capRe = /\$([^$]+)\$/g;
-  while ((m = capRe.exec(from)) !== null) caps.push(m[1]);
-  if (!caps.length) return null;
-  var matchStr = from.replace(/\$/g, '');
-  if (!matchStr) return null;
-  var terms = [];
-  var tokRe = /\$[^$]+\$|'[^']*'|’[^’]*’|[^+]+/g;
-  var t;
-  while ((t = tokRe.exec(to)) !== null) {
-    var term = t[0].trim();
-    if (!term || term === '+') continue;
-    terms.push(term);
-  }
-  if (!terms.length) return null;
-  var out = '';
-  for (var i = 0; i < terms.length; i++) {
-    var term = terms[i];
-    var cm = term.match(/^\$([^$]+)\$$/);
-    if (cm) { out += cm[1]; continue; } // $X$ 引用:保留的文字本身就是 X
-    var qm = term.match(/^'([^']*)'$/) || term.match(/^’([^’]*)’$/);
-    if (qm) { out += qm[1]; continue; } // 'Y' 字面
-    out += term; // 其他原样
-  }
-  return { match: matchStr, replacement: out };
-}
-// 从一对示例(旧全名,新全名)推导替换规则:找最长公共前后缀,中间不同的部分就是要替换的内容
-// 纯插入(旧里没有要删的东西)推不出规则,返回 null;新旧相同也返回 null
-function deriveRenameRule(oldFull, newFull) {
-  var pre = 0;
-  while (pre < oldFull.length && pre < newFull.length && oldFull.charAt(pre) === newFull.charAt(pre)) pre++;
-  var suf = 0;
-  while (suf < oldFull.length - pre && suf < newFull.length - pre &&
-         oldFull.charAt(oldFull.length - 1 - suf) === newFull.charAt(newFull.length - 1 - suf)) suf++;
-  var removed = oldFull.substring(pre, oldFull.length - suf);
-  var added = newFull.substring(pre, newFull.length - suf);
-  if (!removed) return null;
-  return [removed, added, null];
 }
 function applyRename(name) {
   var n = str(name);
   for (var i = 0; i < renamePairs.length; i++) {
-    var pair = renamePairs[i];
-    if (pair[2]) {
-      try { n = n.replace(pair[2], pair[1]); } catch (e) {}
-    } else {
-      n = n.split(pair[0]).join(pair[1]);
-    }
+    n = n.split(renamePairs[i][0]).join(renamePairs[i][1]);
   }
   return n;
 }
@@ -305,7 +218,7 @@ function filterExcludedItems(items) {
 function modifyName(name) {
   var original = str(name);
   var n = original;
-  // 规则改名:去 Emoji -> 文本替换(字面/正则/示例/模板) -> 前缀 -> 后缀,
+  // 改名:去 Emoji -> 文本替换(字面 旧:新) -> 前缀 -> 后缀
   // 所有改名都由设置里的规则决定,不做自动识别
   if (emoji) n = cleanEmoji(n);
   if (rename) n = applyRename(n);
@@ -404,21 +317,6 @@ function forceLoonTlsProfile(value, forced) {
   return stripped + ",tls-profile=" + forced;
 }
 
-// 阻止QUIC(新增):给 Loon 节点行强制加上 block-quic=true/false
-// Loon 节点行里的写法是 block-quic=true/false(见 Clash 转 Loon 时的 clashBoolText)
-function forceLoonBlockQuic(value, forced) {
-  var s = str(value);
-  var proto = s.split(",", 1)[0].trim().toLowerCase();
-  if (!clashForcedProfileTypes[proto]) return null;
-  var stripped = s.replace(/,\s*block-quic\s*=\s*("[^"]*"|[^,]*)/i, "");
-  return stripped + ",block-quic=" + forced;
-}
-function forcedBlockQuic() {
-  var v = str(blockquic).trim().toLowerCase();
-  if (v === "on" || v === "true" || v === "开" || v === "阻止") return "true";
-  if (v === "off" || v === "false" || v === "关" || v === "不阻止") return "false";
-  return "";
-}
 function sectionHeaderOf(line) {
   var m = /^\s*\[([A-Za-z][A-Za-z0-9 _.-]*)\]\s*(?:#.*)?$/.exec(str(line));
   return m ? m[1].toLowerCase() : null;
@@ -427,7 +325,6 @@ function processLoonStyle(text) {
   var raw = str(text);
   var imports = takeImportItems();
   var forcedProfile = clashForcedTlsProfile();
-  var forcedQuic = forcedBlockQuic();
   var section = null;
   var newlineMatch = /\r\n|\r|\n/.exec(raw);
   var newline = newlineMatch ? newlineMatch[0] : "\n";
@@ -439,7 +336,6 @@ function processLoonStyle(text) {
   var uriRenamed = 0;
   var profileForced = 0;
   var uriProfileForced = 0;
-  var quicForced = 0;
   var unnamedCount = 0;
   for (var i = 0; i < lines.length; i++) {
     var trimmed = lines[i].trim();
@@ -478,13 +374,6 @@ function processLoonStyle(text) {
         profileForced++;
       }
     }
-    if (forcedQuic) {
-      var forcedQuicValue = forceLoonBlockQuic(nodeValue, forcedQuic);
-      if (forcedQuicValue !== null && forcedQuicValue !== nodeValue) {
-        nodeValue = forcedQuicValue;
-        quicForced++;
-      }
-    }
     items.push({ index: items.length, name: nodeName, value: nodeValue, line: nodeName + separator + nodeValue });
     slots.push(i);
   }
@@ -507,7 +396,7 @@ function processLoonStyle(text) {
   processResultMeta.nodeCount = keptItems.length + imports.length + unnamedCount;
   processResultMeta.subCount = keptItems.length + unnamedCount;
   processResultMeta.excluded = excluded;
-  if (!renamed && !uriRenamed && !uriNormalized && !profileForced && !uriProfileForced && !quicForced && !hasNameMutation() && !hasSort && !hasExcludeConfig() && !imports.length) {
+  if (!renamed && !uriRenamed && !uriNormalized && !profileForced && !uriProfileForced && !hasNameMutation() && !hasSort && !hasExcludeConfig() && !imports.length) {
     console.log("[解析器]" + logTag() + "[Loon] 订阅节点=" + slots.length + "，处理=原样透传");
     return raw;
   }
@@ -1532,7 +1421,6 @@ function sanitizeNameText(value) {
     .replace(/[\r\n\t\u0000-\u001F\u007F\u2028\u2029]+/g, " ")
     .replace(/=/g, "＝")
     .replace(/,/g, "，")
-    .replace(/\s+/g, " ")
     .trim();
 }
 function clashNodeName(node, index) {
@@ -2802,7 +2690,6 @@ function buildUriItem(rawLine, forcedProfile) {
     '排除节点': 'exc', '排除': 'exc', '去除Emoji': 'emoji', '去Emoji': 'emoji',
     '自定义UA': 'ua', '禁用缓存': 'noCache', '导入节点': 'importNodes',
     'TLS指纹': 'tlsProfile', '超时配置': 'timeout', '超时': 'timeout',
-    '阻止QUIC': 'blockquic', '阻止Quic': 'blockquic',
   };
   if (arg && typeof arg === "object") {
     var normArg = {};
@@ -2819,11 +2706,6 @@ function buildUriItem(rawLine, forcedProfile) {
     if (arg.noCache !== undefined) noCache = bool(arg.noCache);
     if (arg.importNodes !== undefined) importNodes = str(arg.importNodes);
     if (arg.tlsProfile !== undefined) tlsProfile = str(arg.tlsProfile);
-    if (arg.blockquic !== undefined) {
-      var bq = str(arg.blockquic).trim();
-      var bqMap = { '开': 'on', '关': 'off', '阻止': 'on', '不阻止': 'off', '不动': '', '': '' };
-      blockquic = bqMap[bq] !== undefined ? bqMap[bq] : bq.toLowerCase();
-    }
   }
   parseRename();
   parseSort();
