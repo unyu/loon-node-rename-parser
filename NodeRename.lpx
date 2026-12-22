@@ -1,0 +1,68 @@
+#!name=NodeRename 集成解析器
+
+#!desc=在 mc2u 资源解析器基础上集成智能重命名。节点名改成 旗标 地区 线路 [倍率] [机场] 的格式,如 🇺🇸 美国 高速03 0.1x LXY;支持前后缀、文本替换、关键词排序、关键词排除、去 Emoji、自定义 UA、TLS 指纹、导入节点。拉取失败或无法处理时回退原订阅。请到订阅管理界面配置解析器。
+
+#!author=mc2u[https://github.com/mc2u],Keywos,NodeRename
+
+#!tag=解析器,节点,订阅,重命名
+
+#!system=
+
+#!system_version=
+
+#!loon_version=3.5.1(998)
+
+#!homepage=https://github.com/unyu/loon-node-rename-parser
+
+#!icon=https://raw.githubusercontent.com/Loon0x00/Loon0x00.github.io/main/static/img/loon.png
+
+#!date=2026-12-22 00:00:00
+
+#!type=parser
+
+
+[Argument]
+
+smart = switch,true,tag=智能重命名,desc=开启后节点名按 旗标 地区 线路 [倍率] [机场] 重排,如 🇺🇸 美国 高速03 0.1x LXY;关了只做原版的事(文本替换/前后缀/排序/排除)
+
+out = select,"中文","英文缩写","仅国旗","英文全称",tag=地区输出格式,desc=地区那段输出成什么样:中文(美国)、英文缩写(US)、仅国旗(只有旗标)、英文全称(United States)
+
+sep = input," ",tag=分隔符,desc=名字各部分之间的分隔符,默认一个空格;想用别的比如 · 或 - 就填进去
+
+bl = switch,true,tag=显示倍率,desc=显示倍率,1x 不显示;关了所有倍率都不显示
+
+native = switch,true,tag=标注原生,desc=原生 IP 的节点标成 原生Nx,如 原生2x;只在显示倍率开启时生效
+
+blkey = input,"",tag=保留关键词,desc=想保留在名字里的关键词,用 + 或空格分隔,> 可以改名,例如 GPT>AI+NF 或 GPT NF;也可以用来保留 IPLC、家宽、Game 这类特殊标记
+
+blockquic = select,"不动","开","关",tag=阻止QUIC,desc=给节点加上 block-quic,开=阻止 QUIC(相当于 block-quic=true),关=不阻止(相当于 block-quic=false),不动=不改(仅 Loon 格式行)
+
+pre = input,"",tag=节点前缀,desc=添加到所有节点名称开头 和去除 Emoji 不冲突
+
+suf = input,"",tag=节点后缀,desc=添加到所有节点名称末尾 和去除 Emoji 不冲突
+
+rename = input,"",tag=文本替换,desc=格式为 旧文本:新文本 多个规则用英文逗号分隔 例如 香港:HK,日本:JP 如需匹配英文冒号、逗号、反斜杠,分别写作 \:、\,、\\ 旧文本和新文本里本身就可以有空格,专门用来清智能改名漏掉的怪东西
+
+sort = input,"",tag=节点排序,desc=按关键词先后顺序排序 用英文逗号或空格分隔例如 香港,日本,新加坡 或 香港 日本 新加坡
+
+exc = input,"",tag=排除节点,desc=按关键词排除订阅节点 名称含任一关键词即丢弃 用英文逗号或空格分隔例如 官网,0.1倍,20倍 对导入节点同样生效
+
+emoji = switch,false,tag=去除 Emoji,desc=去除节点名称中的 Emoji 和旗帜 不影响自定义添加的 Emoji
+
+userAgent = input,"Shadowrocket/3308 CFNetwork/3886.100.1 Darwin/27.0.0 iPhone18,1",tag=User-Agent,desc=仅在自定义 UA 开关开启时生效 可用预输入的 Shadowrocket 或者 clash.meta/1.19.31 或者专用客户端(未加密订阅)的User-Agent
+
+noCache = switch,false,tag=禁用缓存,desc=如果自定义UA获取不到节点可以开启试试一般用不到
+
+ua = switch,false,tag=自定义 UA,desc=开启后使用自定义的 User-Agent 出现解析异常会回退
+
+importNodes = input,"",tag=导入节点,desc=粘贴要导入的节点链接(不是订阅)每行一个(vless://  anytls://等格式 )会与订阅合并后统一输出不要塞奇奇怪怪的东西进来
+
+tlsProfile = select,"不处理","global","default","safari-ios18","safari-ios-26","chrome","chrome147",tag=TLS ClientHello 指纹,desc=修改订阅自带的指纹 没问题不要改 safari-ios-26和chrome147为X25519MLKEM768
+
+timeout = select,"30","60","120","300",tag=超时配置,desc=设置解析器超时时间默认 30 秒
+
+
+[Script]
+
+generic then script("https://raw.githubusercontent.com/unyu/loon-node-rename-parser/main/parser.js", {${pre}, ${suf}, ${emoji}, ${rename}, ${sort}, ${exc}, ${ua}, ${userAgent}, ${noCache}, ${importNodes}, ${tlsProfile}, ${smart}, ${out}, ${sep}, ${bl}, ${native}, ${blkey}, ${blockquic}}) with tag="NodeRename", img_url="https://raw.githubusercontent.com/Loon0x00/Loon0x00.github.io/main/static/img/loon.png", timeout=${timeout}
+
