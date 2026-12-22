@@ -15,7 +15,8 @@
  *     别的订阅有怪东西时,用 文本替换 rename 兜底(每个订阅可单独设)
  *   - 指定机场 provider:名字里没有机场后缀的节点统一补上,如 provider=Pokemon²
  *   - 前后缀 pre/suf:和名字之间缺分隔符时自动补一个(默认空格),带 - _ · 等连接符时直接拼
- *   - 保留关键词 blkey(支持 A>B 改名)、重名加 (2)(3)
+ *   - 文本替换 rename 支持三种写法:字面 旧:新;正则 /正则/ 或 /正则/i(替换可用 $1 $2 $&);
+ *     示例 旧全名=>新全名(从差异推导规则,应用到所有含相同内容的节点)
  *   - 阻止QUIC(blockquic):给 Loon 节点行加 block-quic=true/false
  *   - 输入内容的设置支持空格作分隔符:排序/排除用逗号或空格,保留关键词用 + 或空格
  *   - 文本替换 rename 的旧/新文本里本身就可以有空格(逗号才是规则分隔符)
@@ -165,17 +166,57 @@ function parseRename() {
   for (var i = 0; i < items.length; i++) {
     var item = items[i];
     if (!item) continue;
-    var idx = indexOfUnescaped(item, ":");
-    if (idx === -1) continue;
-    var from = unescapeRenameText(item.slice(0, idx)).trim();
-    var to = unescapeRenameText(item.slice(idx + 1)).trim();
-    if (from) renamePairs.push([from, to]);
+    // 示例规则:旧全名=>新全名,从两者差异推导替换规则,应用到所有含相同内容的节点
+    // 例:🇺🇸美国01原生丨直连=>🇺🇸美国01原生,推导出删掉 丨直连,所有含 丨直连 的节点都删
+    var arrow = item.indexOf('=>');
+    var colon = indexOfUnescaped(item, ":");
+    if (arrow !== -1 && (colon === -1 || arrow < colon)) {
+      var oldFull = unescapeRenameText(item.slice(0, arrow)).trim();
+      var newFull = unescapeRenameText(item.slice(arrow + 2)).trim();
+      var derived = deriveRenameRule(oldFull, newFull);
+      if (derived) renamePairs.push(derived);
+      continue;
+    }
+    if (colon === -1) continue;
+    var from = unescapeRenameText(item.slice(0, colon)).trim();
+    var to = unescapeRenameText(item.slice(colon + 1)).trim();
+    if (!from) continue;
+    // 正则规则:旧文本写成 /正则/ 或 /正则/i,替换支持 $1 $2 $& 引用
+    // 例:/【[^】]*】/:删掉所有【】块;/丨(\w+)$/:$1 把末尾的 丨V06 变成 V06
+    var re = null;
+    var mRe = from.match(/^\/(.+)\/([a-z]*)$/);
+    if (mRe) {
+      try {
+        var flags = 'g';
+        if (mRe[2].indexOf('i') !== -1) flags += 'i';
+        re = new RegExp(mRe[1], flags);
+      } catch (e) { re = null; }
+    }
+    renamePairs.push([from, to, re]);
   }
+}
+// 从一对示例(旧全名,新全名)推导替换规则:找最长公共前后缀,中间不同的部分就是要替换的内容
+// 纯插入(旧里没有要删的东西)推不出规则,返回 null;新旧相同也返回 null
+function deriveRenameRule(oldFull, newFull) {
+  var pre = 0;
+  while (pre < oldFull.length && pre < newFull.length && oldFull.charAt(pre) === newFull.charAt(pre)) pre++;
+  var suf = 0;
+  while (suf < oldFull.length - pre && suf < newFull.length - pre &&
+         oldFull.charAt(oldFull.length - 1 - suf) === newFull.charAt(newFull.length - 1 - suf)) suf++;
+  var removed = oldFull.substring(pre, oldFull.length - suf);
+  var added = newFull.substring(pre, newFull.length - suf);
+  if (!removed) return null;
+  return [removed, added, null];
 }
 function applyRename(name) {
   var n = str(name);
   for (var i = 0; i < renamePairs.length; i++) {
-    n = n.split(renamePairs[i][0]).join(renamePairs[i][1]);
+    var pair = renamePairs[i];
+    if (pair[2]) {
+      try { n = n.replace(pair[2], pair[1]); } catch (e) {}
+    } else {
+      n = n.split(pair[0]).join(pair[1]);
+    }
   }
   return n;
 }

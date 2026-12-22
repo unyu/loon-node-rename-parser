@@ -134,6 +134,12 @@ check('blkey 中文值', renameOne('🇺🇸美国01GPT. LXY', { '保留关键�
 console.log('=== 6. 原版功能:rename / pre / suf / emoji ===');
 check('rename 文本替换', renameOne('🇺🇸美国高速03_0.1x. LXY', { rename: '高速:快速' }), '🇺🇸 美国 快速03 0.1x LXY');
 check('rename 删除怪东西', renameOne('🇺🇸【北美洲】美国01原生丨直连【2x】', { rename: '【北美洲】:,丨:,直连:' }), '🇺🇸 美国 01 原生2x');
+check('rename 正则删【】', renameOne('🇺🇸美国【北美洲】01', { smart: false, rename: '/【[^】]*】/:' }), '🇺🇸美国01');
+check('rename 正则 $1 引用', renameOne('🇯🇵日本01丨V06', { smart: false, rename: '/丨(\\w+)$/:[$1]' }), '🇯🇵日本01[V06]');
+check('rename 正则忽略大小写', renameOne('🇺🇸美国01Trojan', { smart: false, rename: '/trojan/i:' }), '🇺🇸美国01');
+check('rename 正则无效回退字面', renameOne('🇺🇸美国01', { smart: false, rename: '/[/:X' }), '🇺🇸美国01');
+check('rename 示例推导删丨直连', namesOf(runIntegrated(['🇺🇸美国01原生丨直连 = trojan, example.com, 443, password="x"', '🇯🇵日本02丨直连 = vless, example.com, 443, uuid="x"'].join('\n'), { smart: false, rename: '🇺🇸美国01原生丨直连=>🇺🇸美国01原生' }).out).join('|'), '🇺🇸美国01原生|🇯🇵日本02');
+check('rename 示例改名', renameOne('🇺🇸美国01GPT', { smart: false, rename: '🇺🇸美国01GPT=>🇺🇸美国01AI' }), '🇺🇸美国01AI');
 check('rename 值里有空格', renameOne('🇺🇸美国高速03_0.1x. LXY', { rename: '美国 高速:美国快线' }), '🇺🇸 美国快线03 0.1x LXY');
 check('pre 前缀', renameOne('🇺🇸美国高速03_0.1x. LXY', { pre: 'VIP-' }), 'VIP-🇺🇸 美国 高速03 0.1x LXY');
 check('suf 后缀', renameOne('🇺🇸美国高速03_0.1x. LXY', { suf: '-专线' }), '🇺🇸 美国 高速03 0.1x LXY-专线');
