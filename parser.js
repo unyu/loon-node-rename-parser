@@ -141,8 +141,8 @@ function parseRename() {
     if (!item) continue;
     var idx = indexOfUnescaped(item, ":");
     if (idx === -1) continue;
-    var from = unescapeRenameText(item.slice(0, idx)).trim();
-    var to = unescapeRenameText(item.slice(idx + 1)).trim();
+    var from = unescapeRenameText(item.slice(0, idx));
+    var to = unescapeRenameText(item.slice(idx + 1));
     if (from) renamePairs.push([from, to]);
   }
 }
