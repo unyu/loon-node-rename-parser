@@ -162,5 +162,15 @@ check('blockquic=中文开', fullLine('🇺🇸美国高速03_0.1x. LXY', { bloc
 check('blockquic=关', fullLine('🇺🇸美国高速03_0.1x. LXY', { blockquic: 'off' }), '🇺🇸 美国 高速03 0.1x LXY = trojan, example.com, 443, password="x",block-quic=false');
 check('blockquic 不动(默认)', fullLine('🇺🇸美国高速03_0.1x. LXY', {}), '🇺🇸 美国 高速03 0.1x LXY = trojan, example.com, 443, password="x"');
 
+// ---------- 10. pokemon² 清理:【大洲】/丨协议词/指定机场/原生无倍率 ----------
+console.log('=== 10. pokemon² 清理:【大洲】/丨协议词/指定机场/原生无倍率 ===');
+check('去【北美洲】+丨直连+原生2x+指定机场', renameOne('🇺🇸美国【北美洲】01丨直连原生2x', { provider: 'Pokemon²' }), '🇺🇸 美国 01 原生2x Pokemon²');
+check('去丨V06+指定机场', renameOne('🇺🇸美国【北美洲】01丨V06', { provider: 'Pokemon²' }), '🇺🇸 美国 01 Pokemon²');
+check('去丨Vless+指定机场', renameOne('🇯🇵日本01丨Vless', { provider: 'Pokemon²' }), '🇯🇵 日本 01 Pokemon²');
+check('原生无倍率只显示原生(不标1x)', renameOne('🇺🇸美国01原生. Pokemon²', {}), '🇺🇸 美国 01 原生 Pokemon²');
+check('指定机场不覆盖已有后缀', renameOne('🇺🇸美国高速03_0.1x. LXY', { provider: 'Pokemon²' }), '🇺🇸 美国 高速03 0.1x LXY');
+check('指定机场中文参数', renameOne('🇺🇸美国【北美洲】01丨直连原生2x', { '指定机场': 'Pokemon²' }), '🇺🇸 美国 01 原生2x Pokemon²');
+check('｜推特专线保留线路名', renameOne('🇹🇼台湾｜推特专线. JiSu', {}), '🇹🇼 台湾 推特专线 JiSu');
+
 console.log(`\n通过 ${pass} / 失败 ${fail}`);
 process.exit(fail ? 1 : 0);

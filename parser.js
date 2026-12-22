@@ -10,6 +10,8 @@
  *   - 格式:旗标 地区 线路 [倍率] [机场],如 🇺🇸 美国 高速03 0.1x LXY
  *   - 倍率归一化(_0.1x、| 0.1x、| x0.1、【2x】、末尾 2x、ˣ² 都认,1x 不标)
  *   - 原生标注(原生Nx)、旗标按地名修正(🇯🇵新加坡->🇸🇬、🇨🇳台湾->🇹🇼)、机场后缀自动识别
+ *   - 怪东西清理:Trojan/三网优化/【北美洲】这类大洲标记/丨｜ 后面的协议词(直连/V06/Vless)
+ *   - 指定机场 provider:名字里没有机场后缀的节点统一补上,如 provider=Pokemon²
  *   - 保留关键词 blkey(支持 A>B 改名)、重名加 (2)(3)
  *   - 阻止QUIC(blockquic):给 Loon 节点行加 block-quic=true/false
  *   - 输入内容的设置支持空格作分隔符:排序/排除用逗号或空格,保留关键词用 + 或空格
@@ -43,6 +45,8 @@ var blkey = "";
 var blkeyList = [];
 // 阻止QUIC(新增):""=不动,"on"=阻止,"off"=不阻止
 var blockquic = "";
+// 指定机场(新增):订阅参数里写 provider=Pokemon² 时,没有机场后缀的节点统一补上这个后缀
+var providerForce = "";
 // 去重:本轮已出现的智能改名,重置见 resetSmartState
 var smartSeen = {};
 var importItemsCache = null;
@@ -62,7 +66,7 @@ function describeConfig() {
   if (sort) parts.push("节点排序=" + sort);
   if (exc) parts.push("排除节点=" + exc);
   if (tlsProfile && str(tlsProfile).trim() !== "不处理") parts.push("指纹=" + tlsProfile);
-  if (smart) parts.push("智能重命名(输出=" + outFmt + ",分隔符=" + JSON.stringify(smartSep) + (showMult ? "" : ",不显示倍率") + (showNative ? "" : ",不标注原生") + (blkey ? ",保留关键词=" + blkey : "") + ")");
+  if (smart) parts.push("智能重命名(输出=" + outFmt + ",分隔符=" + JSON.stringify(smartSep) + (showMult ? "" : ",不显示倍率") + (showNative ? "" : ",不标注原生") + (blkey ? ",保留关键词=" + blkey : "") + (providerForce ? ",指定机场=" + providerForce : "") + ")");
   else parts.push("智能重命名=关");
   return parts.join("，");
 }
@@ -336,7 +340,7 @@ var SMART_MULT_RES = [
   /\|\s*(\d+(?:\.\d+)?)\s*(?:x|X|×|倍)/,
   /\|\s*[xX×](\d+(?:\.\d+)?)/,
   /【(\d+(?:\.\d+)?)\s*(?:x|X|×|倍)】/,
-  /(?:^|\s)(?:倍率\s*[xX×]?\s*)?(\d+(?:\.\d+)?)\s*(?:x|X|×|倍)\s*$/,
+  /(?:倍率\s*[xX×]?\s*)?(\d+(?:\.\d+)?)\s*(?:x|X|×|倍)\s*$/,
   /[ˣ]([²³⁴⁵⁶⁷⁸⁹¹⁰]+)/,
 ];
 var SMART_SUPERSCRIPT_MAP = { '²': 2, '³': 3, '⁴': 4, '⁵': 5, '⁶': 6, '⁷': 7, '⁸': 8, '⁹': 9, '¹⁰': 10, '²⁰': 20, '³⁰': 30, '⁴⁰': 40, '⁵⁰': 50 };
@@ -416,6 +420,8 @@ function smartRename(rawName) {
     if (mGen && !SMART_PROVIDER_TLD[mGen[1].toLowerCase()] && (/[A-Z¹²]/.test(mGen[1]) || mGen[1].length >= 4)) mProv = mGen;
   }
   if (mProv) { provider = mProv[1]; name = name.slice(0, mProv.index).trim(); }
+  // 名字里没有机场后缀时,用参数里指定的机场名补上(如 provider=Pokemon²)
+  if (!provider && providerForce) provider = providerForce;
 
   var native = false;
   if (name.indexOf('原生') !== -1) { native = true; name = name.replace(/原生/g, '').trim(); }
@@ -441,11 +447,13 @@ function smartRename(rawName) {
     }
   }
 
-  // 清掉漏出来的怪东西:Trojan/三网优化/全角 ｜,多余空格合并,序号补零
+  // 清掉漏出来的怪东西:Trojan/三网优化/【北美洲】这类大洲标记/丨 后面的协议词(直连/V06/Vless)/全角 ｜,多余空格合并,序号补零
   name = name
     .replace(/Trojan/gi, '')
     .replace(/三网优化/g, '')
-    .replace(/｜/g, '')
+    .replace(/【[^】]*(?:北美洲|南美洲|欧洲|亚洲|非洲|大洋洲|北美|南美|东亚|东南亚|南亚|中东|北欧|西欧|南欧|东欧|中欧|拉美|中亚|西亚|澳新)[^】]*】/g, '')
+    .replace(/丨(?:直连|V\d+|Vless|Vmess|Trojan|SS|SSR|Hysteria2?|Hy2?|TUIC|AnyTLS|WireGuard|WG|中转|落地|入口|出口)/gi, '')
+    .replace(/[｜丨]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
   name = name.replace(/(\d+)号/g, function (_, d) { return smartPad2(d); });
@@ -476,9 +484,11 @@ function smartRename(rawName) {
   if (name) tokens.push(name);
   var lineIdx = tokens.length - 1;
   if (keepKeys.length) tokens = tokens.concat(keepKeys);
-  // 倍率:1x 不显示;原生节点且标注原生开时显示 原生Nx(如 原生2x)
-  if (showMult && (mult !== 1 || (native && showNative))) {
+  // 倍率:1x 不显示;原生节点且标注原生开时显示 原生Nx(如 原生2x),无倍率时只显示 原生;原生标注只在显示倍率开启时生效
+  if (showMult && mult !== 1) {
     tokens.push((native && showNative ? '原生' : '') + mult + 'x');
+  } else if (showMult && native && showNative) {
+    tokens.push('原生');
   }
   if (provider) tokens.push(provider);
   var built = tokens.filter(function (t) { return t !== ''; }).join(sep);
@@ -2959,6 +2969,7 @@ function buildUriItem(rawLine, forcedProfile) {
     '输出格式': 'out', '地区格式': 'out', '智能重命名': 'smart',
     '分隔符': 'sep', '显示倍率': 'bl', '倍率': 'bl',
     '标注原生': 'native', '原生': 'native', '保留关键词': 'blkey', '关键词': 'blkey',
+    '指定机场': 'provider', '机场名': 'provider', '机场': 'provider',
     '节点前缀': 'pre', '前缀': 'pre', '节点后缀': 'suf', '后缀': 'suf',
     '文本替换': 'rename', '节点排序': 'sort', '排序': 'sort',
     '排除节点': 'exc', '排除': 'exc', '去除Emoji': 'emoji', '去Emoji': 'emoji',
@@ -2991,6 +3002,7 @@ function buildUriItem(rawLine, forcedProfile) {
     if (arg.bl !== undefined) showMult = bool(arg.bl);
     if (arg.native !== undefined) showNative = bool(arg.native);
     if (arg.blkey !== undefined) blkey = str(arg.blkey);
+    if (arg.provider !== undefined) providerForce = str(arg.provider).trim();
     if (arg.blockquic !== undefined) {
       var bq = str(arg.blockquic).trim();
       var bqMap = { '开': 'on', '关': 'off', '阻止': 'on', '不阻止': 'off', '不动': '', '': '' };

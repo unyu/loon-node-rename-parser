@@ -1,13 +1,13 @@
 # 集成解析器设置(最终版,已实现)
 
-用户确认:精简版 11 项 + 保留 8 项原版网络/拉取相关设置 = 19 项。
+用户确认:精简版 11 项 + 保留 8 项原版网络/拉取相关设置 = 19 项,后加 指定机场 1 项 = 20 项。
 (8 项是:阻止QUIC、去除 Emoji、自定义 UA、User-Agent、禁用缓存、导入节点、TLS 指纹、超时配置;
-其中阻止QUIC 是 rename.js 的功能,不是 mc2u 原版 12 项之一,所以是 12+6+1=19。)
+其中阻止QUIC 是 rename.js 的功能,不是 mc2u 原版 12 项之一,所以是 12+6+1=19,再加指定机场=20。)
 输入内容的设置支持空格作分隔符。
 
-## 最终 19 项
+## 最终 20 项
 
-### 智能重命名(新增,7 项)
+### 智能重命名(新增,8 项)
 
 | # | 参数 | 控件 | 默认 | 说明 |
 |---|------|------|------|------|
@@ -17,24 +17,25 @@
 | 4 | bl | switch | 开 | 显示倍率(1x 不显示) |
 | 5 | native | switch | 开 | 标注原生(原生Nx) |
 | 6 | blkey | input | 空 | 保留关键词,`+` 或空格分隔,`>` 改名 |
-| 7 | blockquic | select | 不动 | 阻止QUIC:不动 / 开 / 关(仅 Loon 格式行) |
+| 7 | provider | input | 空 | 指定机场:无后缀的节点统一补上该机场名,如 Pokemon² |
+| 8 | blockquic | select | 不动 | 阻止QUIC:不动 / 开 / 关(仅 Loon 格式行) |
 
 ### 原版设置(mc2u,保留 12 项)
 
 | # | 参数 | 控件 | 默认 | 说明 |
 |---|------|------|------|------|
-| 7 | pre | input | 空 | 节点前缀 |
-| 8 | suf | input | 空 | 节点后缀 |
-| 9 | rename | input | 空 | 文本替换(查找替换),`旧:新`,逗号分规则 |
-| 10 | sort | input | 空 | 节点排序,逗号或空格分隔 |
-| 11 | exc | input | 空 | 排除节点,逗号或空格分隔 |
-| 12 | emoji | switch | 关 | 去除 Emoji |
-| 13 | userAgent | input | Shadowrocket/3308 … | User-Agent |
-| 14 | noCache | switch | 关 | 禁用缓存 |
-| 15 | ua | switch | 关 | 自定义 UA |
-| 16 | importNodes | input | 空 | 导入节点 |
-| 17 | tlsProfile | select | 不处理 | TLS ClientHello 指纹 |
-| 18 | timeout | select | 30 | 超时配置(秒) |
+| 9 | pre | input | 空 | 节点前缀 |
+| 10 | suf | input | 空 | 节点后缀 |
+| 11 | rename | input | 空 | 文本替换(查找替换),`旧:新`,逗号分规则 |
+| 12 | sort | input | 空 | 节点排序,逗号或空格分隔 |
+| 13 | exc | input | 空 | 排除节点,逗号或空格分隔 |
+| 14 | emoji | switch | 关 | 去除 Emoji |
+| 15 | userAgent | input | Shadowrocket/3308 … | User-Agent |
+| 16 | noCache | switch | 关 | 禁用缓存 |
+| 17 | ua | switch | 关 | 自定义 UA |
+| 18 | importNodes | input | 空 | 导入节点 |
+| 19 | tlsProfile | select | 不处理 | TLS ClientHello 指纹 |
+| 20 | timeout | select | 30 | 超时配置(秒) |
 
 ## 空格支持
 

@@ -35,6 +35,8 @@ native = switch,true,tag=标注原生,desc=原生 IP 的节点标成 原生Nx,�
 
 blkey = input,"",tag=保留关键词,desc=想保留在名字里的关键词,用 + 或空格分隔,> 可以改名,例如 GPT>AI+NF 或 GPT NF;也可以用来保留 IPLC、家宽、Game 这类特殊标记
 
+provider = input,"",tag=指定机场,desc=没有机场后缀的节点统一补上这个机场名,例如 pokemon² 的节点原始名字里没有 Pokemon²,填 Pokemon² 就都加上;名字里已经有后缀的节点不受影响
+
 blockquic = select,"不动","开","关",tag=阻止QUIC,desc=给节点加上 block-quic,开=阻止 QUIC(相当于 block-quic=true),关=不阻止(相当于 block-quic=false),不动=不改(仅 Loon 格式行)
 
 pre = input,"",tag=节点前缀,desc=添加到所有节点名称开头 和去除 Emoji 不冲突
@@ -64,5 +66,5 @@ timeout = select,"30","60","120","300",tag=超时配置,desc=设置解析器超�
 
 [Script]
 
-generic then script("https://raw.githubusercontent.com/unyu/loon-node-rename-parser/main/parser.js", {${pre}, ${suf}, ${emoji}, ${rename}, ${sort}, ${exc}, ${ua}, ${userAgent}, ${noCache}, ${importNodes}, ${tlsProfile}, ${smart}, ${out}, ${sep}, ${bl}, ${native}, ${blkey}, ${blockquic}}) with tag="NodeRename", img_url="https://raw.githubusercontent.com/Loon0x00/Loon0x00.github.io/main/static/img/loon.png", timeout=${timeout}
+generic then script("https://raw.githubusercontent.com/unyu/loon-node-rename-parser/main/parser.js", {${pre}, ${suf}, ${emoji}, ${rename}, ${sort}, ${exc}, ${ua}, ${userAgent}, ${noCache}, ${importNodes}, ${tlsProfile}, ${smart}, ${out}, ${sep}, ${bl}, ${native}, ${blkey}, ${provider}, ${blockquic}}) with tag="NodeRename", img_url="https://raw.githubusercontent.com/Loon0x00/Loon0x00.github.io/main/static/img/loon.png", timeout=${timeout}
 

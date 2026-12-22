@@ -79,7 +79,7 @@ resource-parser = https://raw.githubusercontent.com/unyu/loon-node-rename-parser
 
 把 `parser.js` 放到 iPhone 的 Loon `Script` 目录(文件 App → 我的 iPhone → Loon → Script),在订阅的解析器列表里直接选它(或在订阅的 `argument=` 里写参数),刷新订阅看名字变没变。
 
-## 配置(19 项)
+## 配置(20 项)
 
 在插件设置页改,或在订阅的 `argument=` 参数里写,用 `&` 连接多个:
 
@@ -93,7 +93,7 @@ argument="out=us&blkey=GPT>AI+NF"
 
 **输入内容的设置支持空格:** 排序、排除用英文逗号或空格分隔都可以(`香港,日本,新加坡` 或 `香港 日本 新加坡`);保留关键词用 `+` 或空格分隔(`GPT+NF` 或 `GPT NF`);文本替换的旧文本和新文本里本身就可以有空格(逗号才是规则分隔符)。
 
-### 智能重命名(新增,6 项)
+### 智能重命名(新增,8 项)
 
 | 设置项目 | 中文参数名 | 英文参数名 | 可选值 | 默认 | 说明 |
 |---|---|---|---|---|---|
@@ -103,6 +103,7 @@ argument="out=us&blkey=GPT>AI+NF"
 | 显示倍率 | `显示倍率` | `bl` | 是/否 | 是 | 显示倍率,1x 不显示 |
 | 标注原生 | `标注原生` | `native` | 是/否 | 是 | 原生 IP 的节点标成 `原生Nx`,如 `原生2x` |
 | 保留关键词 | `保留关键词` | `blkey` | `词1+词2>新名` | 空 | 保留在名字里的关键词,`+` 或空格分隔,`>` 改名,如 `GPT>AI+NF`;也可以用来保留 IPLC、家宽、Game 这类特殊标记 |
+| 指定机场 | `指定机场` | `provider` | 任意文字 | 空 | 没有机场后缀的节点统一补上这个机场名,如 pokemon² 的节点原始名字里没有 `Pokemon²`,填 `Pokemon²` 就都加上;名字里已经有后缀的节点不受影响 |
 | 阻止QUIC | `阻止QUIC` | `blockquic` | `不动` `开` `关` | 不动 | 给节点加上 `block-quic`,开=阻止 QUIC(相当于 `block-quic=true`),关=不阻止(`block-quic=false`),不动=不改(仅 Loon 格式行) |
 
 ### 原版设置(mc2u,保留 12 项)
