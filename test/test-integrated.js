@@ -52,6 +52,9 @@ check('竖线 | 0.1x', renameOne('🇺🇸美国01 | 0.1x', {}), '🇺🇸美国
 check('竖线 | x0.1', renameOne('🇺🇸美国洛杉矶1号 | x0.1', {}), '🇺🇸美国洛杉矶1号 0.1x');
 check('末尾 2x', renameOne('🇰🇷韩国01三网优化 2x', {}), '🇰🇷韩国01三网优化 2x');
 check('上标ˣ²', renameOne('🇺🇸美国01ˣ²', {}), '🇺🇸美国01 2x');
+check('粘连 0.5x(如 日本010.5x)', renameOne('🇯🇵日本010.5x Lxy', {}), '🇯🇵日本01 Lxy 0.5x');
+check('粘连 0.5x + 后缀', renameOne('🇯🇵日本010.5x', { suf: 'Lxy' }), '🇯🇵日本01 0.5x Lxy');
+check('粘连 10 号 0.5x', renameOne('🇯🇵日本100.5x Lxy', {}), '🇯🇵日本10 Lxy 0.5x');
 check('bl 关=原样保留', renameOne('🇺🇸美国01原生_2x', { bl: false, suf: 'Pokemon²' }), '🇺🇸美国01原生_2x Pokemon²');
 check('bl 中文关', renameOne('🇺🇸美国01原生_2x', { '显示倍率': '否', suf: 'Pokemon²' }), '🇺🇸美国01原生_2x Pokemon²');
 
