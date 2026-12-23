@@ -249,7 +249,7 @@ function extractMultiplier(name) {
 function modifyName(name) {
   var original = str(name);
   var n = original;
-  // 改名:去 Emoji -> 前缀 -> 后缀 -> 文本替换(字面 旧:新) -> 倍率归一化
+  // 改名:去 Emoji -> 前缀 -> 后缀 -> 文本替换(字面 旧:新) -> 去倍率 -> 重名处理 -> 倍率归一化
   // 所有改名都由设置里的规则决定,不做自动识别
   // 文本替换在前后缀之后跑,所以替换规则可以针对后缀(如把后缀前的一个空格扩成三个)
   // 倍率处理:先记住原始名里的倍率写法;文本替换后,如果原始倍率写法还在名字里(说明替换没动倍率),就把它归一化;如果不在了(替换改了倍率或整名),就不动
@@ -264,52 +264,80 @@ function modifyName(name) {
   if (pre) n = joinAffix(pre, n, true);
   if (suf) n = joinAffix(n, suf, false);
   if (rename) n = applyRename(n);
-  if (bl && mult && mult !== 1 && multRaw && n.indexOf(multRaw) !== -1) {
-    // 原始倍率写法还在,把它抠出来归一化,放在后缀前面(保留后缀前的空格数)
-    var ex = extractMultiplier(n);
-    if (ex[0]) {
-      var cleaned = ex[1];
-      if (suf && cleaned.length > suf.length && cleaned.slice(cleaned.length - suf.length) === suf) {
-        var head = cleaned.slice(0, cleaned.length - suf.length);
-        var ws = head.match(/\s+$/) ? head.match(/\s+$/)[0] : ' ';
-        var core = head.replace(/\s+$/, '');
-        n = core + ' ' + ex[0] + 'x' + ws + suf;
-      } else {
-        n = cleaned + ' ' + ex[0] + 'x';
-      }
-    }
-  } else if (bl && mult === 1 && multRaw && n.indexOf(multRaw) !== -1) {
-    // 1x 不标,只把原始写法去掉
-    var ex1 = extractMultiplier(n);
-    if (ex1[0] === 1) n = ex1[1];
-  }
-  if (!n.trim() && original.trim()) return original;
-  // 重名处理:订阅里多个节点处理后同名,Loon 会直接在末尾贴数字(如 香港011、香港01后缀1),
-  // 这里先自己区分开,格式是 (2)、(3),插在后缀前面(如 香港01 (2) Pokemon²),比 Loon 的贴法清楚
-  return dedupName(n);
-}
-
-// 本次订阅已出过的名字(每次处理订阅前清空)
-var seenNames = {};
-// 重名时在后缀前面插入 (2)、(3);没有后缀就加在末尾;第一次出现原样返回
-function dedupName(name) {
-  var n = str(name);
-  if (!seenNames[n]) { seenNames[n] = 1; return n; }
-  var k = seenNames[n] + 1;
-  var cand;
-  do {
+  // 重名处理:先把原始倍率写法去掉(如果还在),这样 1x 和无倍率的同名节点能认出来是重名;
+  // 倍率记在 currentMult 里,倍率不同的同名节点不算重名;1x 和无倍率算同一种
+  var multStillThere = !!(bl && multRaw && n.indexOf(multRaw) !== -1);
+  if (multStillThere) n = n.replace(multRaw, '').trim();
+  currentMult = mult;
+  n = dedupName(n);
+  // 倍率归一化:只有原始倍率写法还在(即文本替换没动倍率)时才把倍率放回去,放在后缀前面;1x 不标
+  if (multStillThere && mult && mult !== 1) {
     if (suf && n.length > suf.length && n.slice(n.length - suf.length) === suf) {
       var head = n.slice(0, n.length - suf.length);
       var ws = head.match(/\s+$/) ? head.match(/\s+$/)[0] : ' ';
       var core = head.replace(/\s+$/, '');
-      cand = core + ' (' + k + ')' + ws + suf;
+      n = core + ' ' + mult + 'x' + ws + suf;
     } else {
-      cand = n + ' (' + k + ')';
+      n = n + ' ' + mult + 'x';
     }
-    k++;
-  } while (seenNames[cand]);
-  seenNames[n] = k - 1;
-  seenNames[cand] = 1;
+  }
+  if (!n.trim() && original.trim()) return original;
+  return n;
+}
+
+// 本次订阅已出过的名字(每次处理订阅前清空);键里带上倍率,倍率不同的同名节点不算重名
+var seenNames = {};
+var currentMult = null;
+// 重名时自动加序号:名字末尾的数字往上加(香港01 -> 香港02),直到找到没被占用的;
+// 如果名字末尾没有数字,就在后缀前面加 (2)、(3);没有后缀就加在末尾;第一次出现原样返回
+function dedupName(name) {
+  var n = str(name);
+  var mkKey = function (nm) { return nm + '|' + ((currentMult === null || currentMult === 1) ? '' : currentMult); };
+  var key = mkKey(n);
+  if (!seenNames[key]) { seenNames[key] = 1; return n; }
+  var cand = null;
+  // 先拆出后缀(如果有),只对核心部分加序号
+  var sufPart = '';
+  var core = n;
+  if (suf && n.length > suf.length && n.slice(n.length - suf.length) === suf) {
+    sufPart = n.slice(n.length - suf.length);
+    core = n.slice(0, n.length - suf.length);
+  }
+  // 核心末尾找数字(如 香港01 末尾的 01),逐个往上加直到空闲
+  var m = core.match(/(\d+)(\s*)$/);
+  if (m) {
+    var numStr = m[1];
+    var tailWs = m[2] || '';
+    var num = parseInt(numStr, 10);
+    var width = numStr.length;
+    var base = core.slice(0, core.length - m[0].length);
+    var k = num + 1;
+    while (k < num + 1000) {
+      var ns = String(k);
+      while (ns.length < width) ns = '0' + ns;
+      cand = base + ns + tailWs + sufPart;
+      if (!seenNames[mkKey(cand)]) break;
+      cand = null;
+      k++;
+    }
+  }
+  if (!cand) {
+    // 没有数字可加,退回 (2)、(3) 标记,插在后缀前面
+    var j = seenNames[key] + 1;
+    do {
+      if (sufPart) {
+        var head = core;
+        var ws = head.match(/\s+$/) ? head.match(/\s+$/)[0] : ' ';
+        var c2 = head.replace(/\s+$/, '');
+        cand = c2 + ' (' + j + ')' + ws + sufPart;
+      } else {
+        cand = n + ' (' + j + ')';
+      }
+      j++;
+    } while (seenNames[mkKey(cand)]);
+  }
+  seenNames[key] = (seenNames[key] || 1) + 1;
+  seenNames[mkKey(cand)] = 1;
   return cand;
 }
 

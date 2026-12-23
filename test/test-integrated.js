@@ -65,17 +65,27 @@ var dup = renameMany([
   '🇭🇰香港01丨V6 = trojan, b.com, 443, password="x"',
   '🇭🇰香港01丨直连 = trojan, c.com, 443, password="x"'
 ], { rename: '丨直连:,丨V6:' });
-check('重名加 (2)(3)', dup.join('|'), '🇭🇰香港01|🇭🇰香港01 (2)|🇭🇰香港01 (3)');
+check('重名自动加序号', dup.join('|'), '🇭🇰香港01|🇭🇰香港02|🇭🇰香港03');
 var dupSuf = renameMany([
   '🇭🇰香港01丨直连 = trojan, a.com, 443, password="x"',
   '🇭🇰香港01丨V6 = trojan, b.com, 443, password="x"'
 ], { rename: '丨直连:,丨V6:', suf: 'Pokemon²' });
-check('重名加在后缀前', dupSuf.join('|'), '🇭🇰香港01 Pokemon²|🇭🇰香港01 (2) Pokemon²');
+check('重名序号加在后缀前', dupSuf.join('|'), '🇭🇰香港01 Pokemon²|🇭🇰香港02 Pokemon²');
 var dupMult = renameMany([
   '🇭🇰香港01【1x】 = trojan, a.com, 443, password="x"',
   '🇭🇰香港01 = trojan, b.com, 443, password="x"'
 ], {});
-check('1x 去掉后重名也区分', dupMult.join('|'), '🇭🇰香港01|🇭🇰香港01 (2)');
+check('1x 去掉后重名也区分', dupMult.join('|'), '🇭🇰香港01|🇭🇰香港02');
+var dupNoNum = renameMany([
+  '🇭🇰香港丨直连 = trojan, a.com, 443, password="x"',
+  '🇭🇰香港丨V6 = trojan, b.com, 443, password="x"'
+], { rename: '丨直连:,丨V6:' });
+check('无数字重名退回 (2) 标记', dupNoNum.join('|'), '🇭🇰香港|🇭🇰香港 (2)');
+var dupDiffMult = renameMany([
+  '🇭🇰香港01_2x = trojan, a.com, 443, password="x"',
+  '🇭🇰香港01_0.1x = trojan, b.com, 443, password="x"'
+], {});
+check('倍率不同不算重名', dupDiffMult.join('|'), '🇭🇰香港01 2x|🇭🇰香港01 0.1x');
 
 // ---------- 3. 原版功能:pre / suf / emoji / sort / exc ----------
 console.log('=== 3. 原版功能:pre / suf / emoji / sort / exc ===');
