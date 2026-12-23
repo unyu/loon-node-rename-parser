@@ -55,6 +55,28 @@ check('上标ˣ²', renameOne('🇺🇸美国01ˣ²', {}), '🇺🇸美国01 2x'
 check('bl 关=原样保留', renameOne('🇺🇸美国01原生_2x', { bl: false, suf: 'Pokemon²' }), '🇺🇸美国01原生_2x Pokemon²');
 check('bl 中文关', renameOne('🇺🇸美国01原生_2x', { '显示倍率': '否', suf: 'Pokemon²' }), '🇺🇸美国01原生_2x Pokemon²');
 
+// ---------- 2c. 重名处理 ----------
+console.log('=== 2c. 重名处理 ===');
+function renameMany(lines, arg) {
+  return namesOf(runIntegrated(lines.join('\n'), arg || {}).out);
+}
+var dup = renameMany([
+  '🇭🇰香港01丨直连 = trojan, a.com, 443, password="x"',
+  '🇭🇰香港01丨V6 = trojan, b.com, 443, password="x"',
+  '🇭🇰香港01丨直连 = trojan, c.com, 443, password="x"'
+], { rename: '丨直连:,丨V6:' });
+check('重名加 (2)(3)', dup.join('|'), '🇭🇰香港01|🇭🇰香港01 (2)|🇭🇰香港01 (3)');
+var dupSuf = renameMany([
+  '🇭🇰香港01丨直连 = trojan, a.com, 443, password="x"',
+  '🇭🇰香港01丨V6 = trojan, b.com, 443, password="x"'
+], { rename: '丨直连:,丨V6:', suf: 'Pokemon²' });
+check('重名加在后缀前', dupSuf.join('|'), '🇭🇰香港01 Pokemon²|🇭🇰香港01 (2) Pokemon²');
+var dupMult = renameMany([
+  '🇭🇰香港01【1x】 = trojan, a.com, 443, password="x"',
+  '🇭🇰香港01 = trojan, b.com, 443, password="x"'
+], {});
+check('1x 去掉后重名也区分', dupMult.join('|'), '🇭🇰香港01|🇭🇰香港01 (2)');
+
 // ---------- 3. 原版功能:pre / suf / emoji / sort / exc ----------
 console.log('=== 3. 原版功能:pre / suf / emoji / sort / exc ===');
 check('pre', renameOne('🇺🇸美国01', { pre: 'VIP-' }), 'VIP-🇺🇸美国01');

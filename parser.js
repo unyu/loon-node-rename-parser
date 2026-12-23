@@ -5,12 +5,13 @@
  *   - Loon 标准订阅 / URI / Base64 URI / Clash/Mihomo YAML
  *   - 前后缀、去 Emoji、文本替换、关键词排序、关键词排除、自定义 UA、TLS 指纹
  *   - 逐行导入节点与订阅合并、拉取失败回退原订阅
- * 新增(仅空格支持 + 倍率归一化):
+ * 新增(仅空格支持 + 倍率归一化 + 重名处理):
  *   - 文本替换 rename:字面 旧:新,旧文本和新文本里本身就可以有空格(逗号才是规则分隔符)
  *   - 排序/排除:关键词用英文逗号或空格分隔都可以
  *   - 前后缀 pre/suf:和名字之间缺分隔符时自动补一个空格,带 - _ · 等连接符时直接拼
  *   - 多个空格不合并,原样保留
  *   - 显示倍率 bl:把 _0.1x、| 0.1x、| x0.1、【2x】、末尾 2x、ˣ² 统一成 数字x,1x 不标
+ *   - 重名处理:处理后同名的节点自动区分成 (2)、(3),插在后缀前面(如 香港01 (2) Pokemon²),不让 Loon 在末尾贴数字(如 香港011、香港01后缀1);无新增设置项,默认开启
  *   - 每个订阅的解析器设置是独立的,不同订阅可以各设各的规则
  *
  * 用法:装成 Loon 插件(见 NodeRename.lpx),或直接把本文件当解析器,
@@ -283,7 +284,33 @@ function modifyName(name) {
     if (ex1[0] === 1) n = ex1[1];
   }
   if (!n.trim() && original.trim()) return original;
-  return n;
+  // 重名处理:订阅里多个节点处理后同名,Loon 会直接在末尾贴数字(如 香港011、香港01后缀1),
+  // 这里先自己区分开,格式是 (2)、(3),插在后缀前面(如 香港01 (2) Pokemon²),比 Loon 的贴法清楚
+  return dedupName(n);
+}
+
+// 本次订阅已出过的名字(每次处理订阅前清空)
+var seenNames = {};
+// 重名时在后缀前面插入 (2)、(3);没有后缀就加在末尾;第一次出现原样返回
+function dedupName(name) {
+  var n = str(name);
+  if (!seenNames[n]) { seenNames[n] = 1; return n; }
+  var k = seenNames[n] + 1;
+  var cand;
+  do {
+    if (suf && n.length > suf.length && n.slice(n.length - suf.length) === suf) {
+      var head = n.slice(0, n.length - suf.length);
+      var ws = head.match(/\s+$/) ? head.match(/\s+$/)[0] : ' ';
+      var core = head.replace(/\s+$/, '');
+      cand = core + ' (' + k + ')' + ws + suf;
+    } else {
+      cand = n + ' (' + k + ')';
+    }
+    k++;
+  } while (seenNames[cand]);
+  seenNames[n] = k - 1;
+  seenNames[cand] = 1;
+  return cand;
 }
 
 // 前后缀拼接:名字和前后缀之间缺分隔符时补一个空格;
@@ -2044,6 +2071,7 @@ function processClashYaml(text) {
 function processResource(content) {
   var raw = normalizeText(content);
   uriConvertReset();
+  seenNames = {};
   var trimmed = raw.trim();
   if (!trimmed) {
     processResultMeta.reason = "empty-response";
