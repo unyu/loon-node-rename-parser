@@ -1,6 +1,6 @@
 #!name=NodeRename 集成解析器
 
-#!desc=功能:文本替换、前后缀、关键词排序、关键词排除、去 Emoji、自定义 UA、TLS 指纹、导入节点。
+#!desc=功能:文本替换、前后缀、关键词排序、关键词排除、去 Emoji、显示倍率、自定义 UA、TLS 指纹、导入节点。
 
 #!author=mc2u[https://github.com/mc2u],Keywos,NodeRename
 
@@ -35,6 +35,8 @@ exc = input,"",tag=排除节点,desc=按关键词排除订阅节点 名称含任
 
 emoji = switch,false,tag=去除 Emoji,desc=去除节点名称中的 Emoji 和旗帜 不影响自定义添加的 Emoji
 
+bl = switch,true,tag=显示倍率,desc=把节点名里的倍率归一化成 数字x 的形式 如 _0.1x、| 0.1x、| x0.1、【2x】、末尾 2x、ˣ² 都认 1x 不显示 关闭后原样保留
+
 userAgent = input,"Shadowrocket/3308 CFNetwork/3886.100.1 Darwin/27.0.0 iPhone18,1",tag=User-Agent,desc=仅在自定义 UA 开关开启时生效 可用预输入的 Shadowrocket 或者 clash.meta/1.19.31 或者专用客户端(未加密订阅)的User-Agent
 
 noCache = switch,false,tag=禁用缓存,desc=如果自定义UA获取不到节点可以开启试试一般用不到
@@ -50,5 +52,5 @@ timeout = select,"30","60","120","300",tag=超时配置,desc=设置解析器超�
 
 [Script]
 
-generic then script("https://raw.githubusercontent.com/unyu/loon-node-rename-parser/main/parser.js", {${pre}, ${suf}, ${emoji}, ${rename}, ${sort}, ${exc}, ${ua}, ${userAgent}, ${noCache}, ${importNodes}, ${tlsProfile}}) with tag="NodeRename", img_url="https://raw.githubusercontent.com/Loon0x00/Loon0x00.github.io/main/static/img/loon.png", timeout=${timeout}
+generic then script("https://raw.githubusercontent.com/unyu/loon-node-rename-parser/main/parser.js", {${pre}, ${suf}, ${emoji}, ${rename}, ${sort}, ${exc}, ${ua}, ${userAgent}, ${noCache}, ${importNodes}, ${tlsProfile}, ${bl}}) with tag="NodeRename", img_url="https://raw.githubusercontent.com/Loon0x00/Loon0x00.github.io/main/static/img/loon.png", timeout=${timeout}
 

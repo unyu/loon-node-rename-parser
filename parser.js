@@ -5,11 +5,12 @@
  *   - Loon 标准订阅 / URI / Base64 URI / Clash/Mihomo YAML
  *   - 前后缀、去 Emoji、文本替换、关键词排序、关键词排除、自定义 UA、TLS 指纹
  *   - 逐行导入节点与订阅合并、拉取失败回退原订阅
- * 新增(仅空格支持):
+ * 新增(仅空格支持 + 倍率归一化):
  *   - 文本替换 rename:字面 旧:新,旧文本和新文本里本身就可以有空格(逗号才是规则分隔符)
  *   - 排序/排除:关键词用英文逗号或空格分隔都可以
  *   - 前后缀 pre/suf:和名字之间缺分隔符时自动补一个空格,带 - _ · 等连接符时直接拼
  *   - 多个空格不合并,原样保留
+ *   - 显示倍率 bl:把 _0.1x、| 0.1x、| x0.1、【2x】、末尾 2x、ˣ² 统一成 数字x,1x 不标
  *   - 每个订阅的解析器设置是独立的,不同订阅可以各设各的规则
  *
  * 用法:装成 Loon 插件(见 NodeRename.lpx),或直接把本文件当解析器,
@@ -21,6 +22,8 @@ var pre = "";
 var suf = "";
 var emoji = false;
 var rename = "";
+// 显示倍率 bl(新增):true=归一化倍率,1x 不标;false=原样保留
+var bl = true;
 var sort = "";
 var exc = "";
 var ua = false;
@@ -40,6 +43,7 @@ function describeConfig() {
   var parts = [];
   if (ua) parts.push("自定义 UA");
   if (emoji) parts.push("去除 Emoji");
+  parts.push("显示倍率=" + (bl ? "是" : "否"));
   if (rename) parts.push("文本替换=" + rename);
   if (pre) parts.push("节点前缀=" + pre);
   if (suf) parts.push("节点后缀=" + suf);
@@ -215,17 +219,69 @@ function filterExcludedItems(items) {
   }
   return { kept: kept, dropped: items.length - kept.length };
 }
+// 倍率写法:_0.1x、| 0.1x、| x0.1、【2x】、末尾 2x、ˣ²
+var MULT_RES = [
+  /_(\d+(?:\.\d+)?)\s*(?:x|X|×|倍)/,
+  /\|\s*(\d+(?:\.\d+)?)\s*(?:x|X|×|倍)/,
+  /\|\s*[xX×](\d+(?:\.\d+)?)/,
+  /【(\d+(?:\.\d+)?)\s*(?:x|X|×|倍)】/,
+  /(?:倍率\s*[xX×]?\s*)?(\d+(?:\.\d+)?)\s*(?:x|X|×|倍)\s*$/,
+  /[ˣ]([²³⁴⁵⁶⁷⁸⁹¹⁰]+)/,
+];
+var SUPERSCRIPT_MAP = { '²': 2, '³': 3, '⁴': 4, '⁵': 5, '⁶': 6, '⁷': 7, '⁸': 8, '⁹': 9, '¹⁰': 10, '²⁰': 20, '³⁰': 30, '⁴⁰': 40, '⁵⁰': 50 };
+// 从名字里提取倍率,返回 [倍率数字,去掉倍率后的名字,匹配到的原始写法];没找到返回 [null, 原名, null]
+function extractMultiplier(name) {
+  var n = str(name);
+  for (var i = 0; i < MULT_RES.length; i++) {
+    var m = n.match(MULT_RES[i]);
+    if (!m) continue;
+    var mult;
+    if (i === MULT_RES.length - 1) mult = SUPERSCRIPT_MAP[m[1]] || parseFloat(m[1]) || 1;
+    else mult = parseFloat(m[1]);
+    if (!mult || mult <= 0) continue;
+    var raw = m[0];
+    n = n.replace(MULT_RES[i], '').trim();
+    return [mult, n, raw];
+  }
+  return [null, n, null];
+}
 function modifyName(name) {
   var original = str(name);
   var n = original;
-  // 改名:去 Emoji -> 文本替换(字面 旧:新) -> 前缀 -> 后缀
+  // 改名:去 Emoji -> 前缀 -> 后缀 -> 文本替换(字面 旧:新) -> 倍率归一化
   // 所有改名都由设置里的规则决定,不做自动识别
+  // 文本替换在前后缀之后跑,所以替换规则可以针对后缀(如把后缀前的一个空格扩成三个)
+  // 倍率处理:先记住原始名里的倍率写法;文本替换后,如果原始倍率写法还在名字里(说明替换没动倍率),就把它归一化;如果不在了(替换改了倍率或整名),就不动
   if (emoji) n = cleanEmoji(n);
-  if (rename) n = applyRename(n);
-  // 前后缀:直接拼会粘在一起(如 01Pokemon²),而插件输入框会把首尾空格裁掉,
-  // 所以前后缀和名字之间没有分隔符时自动补一个智能分隔符;前后缀本身带 - _ · 等连接符时直接拼
+  var mult = null;
+  var multRaw = null;
+  if (bl) {
+    var ex0 = extractMultiplier(n);
+    mult = ex0[0];
+    multRaw = ex0[2];
+  }
   if (pre) n = joinAffix(pre, n, true);
   if (suf) n = joinAffix(n, suf, false);
+  if (rename) n = applyRename(n);
+  if (bl && mult && mult !== 1 && multRaw && n.indexOf(multRaw) !== -1) {
+    // 原始倍率写法还在,把它抠出来归一化,放在后缀前面(保留后缀前的空格数)
+    var ex = extractMultiplier(n);
+    if (ex[0]) {
+      var cleaned = ex[1];
+      if (suf && cleaned.length > suf.length && cleaned.slice(cleaned.length - suf.length) === suf) {
+        var head = cleaned.slice(0, cleaned.length - suf.length);
+        var ws = head.match(/\s+$/) ? head.match(/\s+$/)[0] : ' ';
+        var core = head.replace(/\s+$/, '');
+        n = core + ' ' + ex[0] + 'x' + ws + suf;
+      } else {
+        n = cleaned + ' ' + ex[0] + 'x';
+      }
+    }
+  } else if (bl && mult === 1 && multRaw && n.indexOf(multRaw) !== -1) {
+    // 1x 不标,只把原始写法去掉
+    var ex1 = extractMultiplier(n);
+    if (ex1[0] === 1) n = ex1[1];
+  }
   if (!n.trim() && original.trim()) return original;
   return n;
 }
@@ -2688,6 +2744,7 @@ function buildUriItem(rawLine, forcedProfile) {
     '节点前缀': 'pre', '前缀': 'pre', '节点后缀': 'suf', '后缀': 'suf',
     '文本替换': 'rename', '节点排序': 'sort', '排序': 'sort',
     '排除节点': 'exc', '排除': 'exc', '去除Emoji': 'emoji', '去Emoji': 'emoji',
+    '显示倍率': 'bl',
     '自定义UA': 'ua', '禁用缓存': 'noCache', '导入节点': 'importNodes',
     'TLS指纹': 'tlsProfile', '超时配置': 'timeout', '超时': 'timeout',
   };
@@ -2698,6 +2755,7 @@ function buildUriItem(rawLine, forcedProfile) {
     if (arg.pre !== undefined) pre = str(arg.pre);
     if (arg.suf !== undefined) suf = str(arg.suf);
     if (arg.emoji !== undefined) emoji = bool(arg.emoji);
+    if (arg.bl !== undefined) bl = bool(arg.bl);
     if (arg.rename !== undefined) rename = str(arg.rename);
     if (arg.sort !== undefined) sort = str(arg.sort);
     if (arg.exc !== undefined) exc = str(arg.exc);

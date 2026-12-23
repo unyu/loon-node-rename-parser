@@ -33,7 +33,7 @@ console.log('=== 1. 文本替换:字面 ===');
 check('字面替换', renameOne('🇺🇸美国01', { rename: '美国:US' }), '🇺🇸US01');
 check('直接写原名:改后名', renameOne('🇭🇰【亚洲】香港03丨直连 | 0.1x', { rename: '🇭🇰【亚洲】香港03丨直连 | 0.1x:香港03_0.1x  pokemon' }), '香港03_0.1x  pokemon');
 check('字面替换所有含该文字的节点', namesOf(runIntegrated(['🇺🇸美国01丨直连 = trojan, example.com, 443, password="x"', '🇯🇵日本02丨直连 = vless, example.com, 443, uuid="x"'].join('\n'), { rename: '丨直连:' }).out).join('|'), '🇺🇸美国01|🇯🇵日本02');
-check('多条规则逗号分隔', renameOne('🇺🇸【北美洲】美国01原生丨直连【2x】', { rename: '【北美洲】:,丨:,直连:' }), '🇺🇸美国01原生【2x】');
+check('多条规则逗号分隔', renameOne('🇺🇸【北美洲】美国01原生丨直连【2x】', { rename: '【北美洲】:,丨:,直连:' }), '🇺🇸美国01原生 2x');
 check('字面替换为空就是删除', renameOne('🇺🇸美国01Trojan', { rename: 'Trojan:' }), '🇺🇸美国01');
 check('旧/新文本里可以有空格', renameOne('🇺🇸美国 01', { rename: '美国 01:US 01' }), '🇺🇸US 01');
 
@@ -41,6 +41,19 @@ check('旧/新文本里可以有空格', renameOne('🇺🇸美国 01', { rename
 console.log('=== 2. 多个空格不合并 ===');
 check('替换结果里的双空格保留', renameOne('🇭🇰【亚洲】香港03丨直连 | 0.1x', { rename: '🇭🇰【亚洲】香港03丨直连 | 0.1x:香港03_0.1x  pokemon' }), '香港03_0.1x  pokemon');
 check('原名里的双空格保留', renameOne('🇺🇸美国  01', {}), '🇺🇸美国  01');
+
+// ---------- 2b. 倍率归一化 ----------
+console.log('=== 2b. 倍率归一化 ===');
+check('下划线_2x', renameOne('🇺🇸美国01原生_2x', { suf: 'Pokemon²' }), '🇺🇸美国01原生 2x Pokemon²');
+check('中括号【2x】', renameOne('🇺🇸美国01原生【2x】', { suf: 'Pokemon²' }), '🇺🇸美国01原生 2x Pokemon²');
+check('中括号【1x】不标', renameOne('🇭🇰香港01【1x】', {}), '🇭🇰香港01');
+check('下划线_0.1x', renameOne('🇺🇸美国高速01_0.1x', {}), '🇺🇸美国高速01 0.1x');
+check('竖线 | 0.1x', renameOne('🇺🇸美国01 | 0.1x', {}), '🇺🇸美国01 0.1x');
+check('竖线 | x0.1', renameOne('🇺🇸美国洛杉矶1号 | x0.1', {}), '🇺🇸美国洛杉矶1号 0.1x');
+check('末尾 2x', renameOne('🇰🇷韩国01三网优化 2x', {}), '🇰🇷韩国01三网优化 2x');
+check('上标ˣ²', renameOne('🇺🇸美国01ˣ²', {}), '🇺🇸美国01 2x');
+check('bl 关=原样保留', renameOne('🇺🇸美国01原生_2x', { bl: false, suf: 'Pokemon²' }), '🇺🇸美国01原生_2x Pokemon²');
+check('bl 中文关', renameOne('🇺🇸美国01原生_2x', { '显示倍率': '否', suf: 'Pokemon²' }), '🇺🇸美国01原生_2x Pokemon²');
 
 // ---------- 3. 原版功能:pre / suf / emoji / sort / exc ----------
 console.log('=== 3. 原版功能:pre / suf / emoji / sort / exc ===');
