@@ -11,7 +11,7 @@
  *   - 前后缀 pre/suf:和名字之间缺分隔符时自动补一个空格,带 - _ · 等连接符时直接拼
  *   - 多个空格不合并,原样保留
  *   - 显示倍率 bl:把 _0.1x、| 0.1x、| x0.1、【2x】、末尾 2x、ˣ² 统一成 数字x,1x 不标
- *   - 重名处理:处理后同名的节点自动区分成 (2)、(3),插在后缀前面(如 香港01 (2) Pokemon²),不让 Loon 在末尾贴数字(如 香港011、香港01后缀1);无新增设置项,默认开启
+ *   - 重名处理:处理后同名的节点在核心后面加角标(香港01 -> 香港01² -> 香港01³),角标在倍率和后缀前面,不让 Loon 在末尾贴数字;无新增设置项,默认开启
  *   - 每个订阅的解析器设置是独立的,不同订阅可以各设各的规则
  *
  * 用法:装成 Loon 插件(见 NodeRename.lpx),或直接把本文件当解析器,
@@ -230,6 +230,9 @@ var MULT_RES = [
   /[ˣ]([²³⁴⁵⁶⁷⁸⁹¹⁰]+)/,
 ];
 var SUPERSCRIPT_MAP = { '²': 2, '³': 3, '⁴': 4, '⁵': 5, '⁶': 6, '⁷': 7, '⁸': 8, '⁹': 9, '¹⁰': 10, '²⁰': 20, '³⁰': 30, '⁴⁰': 40, '⁵⁰': 50 };
+// 数字转上标字符(2 -> ²,10 -> ¹⁰)
+var SUP_DIGITS = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' };
+function toSup(n) { return String(n).split('').map(function (c) { return SUP_DIGITS[c] || c; }).join(''); }
 // 从名字里提取倍率,返回 [倍率数字,去掉倍率后的名字,匹配到的原始写法];没找到返回 [null, 原名, null]
 function extractMultiplier(name) {
   var n = str(name);
@@ -288,55 +291,33 @@ function modifyName(name) {
 // 本次订阅已出过的名字(每次处理订阅前清空);键里带上倍率,倍率不同的同名节点不算重名
 var seenNames = {};
 var currentMult = null;
-// 重名时自动加序号:名字末尾的数字往上加(香港01 -> 香港02),直到找到没被占用的;
-// 如果名字末尾没有数字,就在后缀前面加 (2)、(3);没有后缀就加在末尾;第一次出现原样返回
+// 重名时在核心后面加角标(香港01 -> 香港01² -> 香港01³),角标在倍率和后缀前面;
+// 第一次出现原样返回
 function dedupName(name) {
   var n = str(name);
   var mkKey = function (nm) { return nm + '|' + ((currentMult === null || currentMult === 1) ? '' : currentMult); };
   var key = mkKey(n);
   if (!seenNames[key]) { seenNames[key] = 1; return n; }
-  var cand = null;
-  // 先拆出后缀(如果有),只对核心部分加序号
+  // 拆出后缀(如果有),角标加在核心后面、后缀前面
   var sufPart = '';
   var core = n;
   if (suf && n.length > suf.length && n.slice(n.length - suf.length) === suf) {
     sufPart = n.slice(n.length - suf.length);
     core = n.slice(0, n.length - suf.length);
   }
-  // 核心末尾找数字(如 香港01 末尾的 01),逐个往上加直到空闲
-  var m = core.match(/(\d+)(\s*)$/);
-  if (m) {
-    var numStr = m[1];
-    var tailWs = m[2] || '';
-    var num = parseInt(numStr, 10);
-    var width = numStr.length;
-    var base = core.slice(0, core.length - m[0].length);
-    var k = num + 1;
-    while (k < num + 1000) {
-      var ns = String(k);
-      while (ns.length < width) ns = '0' + ns;
-      cand = base + ns + tailWs + sufPart;
-      if (!seenNames[mkKey(cand)]) break;
-      cand = null;
-      k++;
-    }
+  var cand = null;
+  var occ = seenNames[key] + 1;
+  while (occ < 1000) {
+    var head = core;
+    var ws = head.match(/\s+$/) ? head.match(/\s+$/)[0] : ' ';
+    var c2 = head.replace(/\s+$/, '');
+    cand = c2 + toSup(occ) + ws + sufPart;
+    if (!seenNames[mkKey(cand)]) break;
+    cand = null;
+    occ++;
   }
-  if (!cand) {
-    // 没有数字可加,退回 (2)、(3) 标记,插在后缀前面
-    var j = seenNames[key] + 1;
-    do {
-      if (sufPart) {
-        var head = core;
-        var ws = head.match(/\s+$/) ? head.match(/\s+$/)[0] : ' ';
-        var c2 = head.replace(/\s+$/, '');
-        cand = c2 + ' (' + j + ')' + ws + sufPart;
-      } else {
-        cand = n + ' (' + j + ')';
-      }
-      j++;
-    } while (seenNames[mkKey(cand)]);
-  }
-  seenNames[key] = (seenNames[key] || 1) + 1;
+  if (!cand) cand = n;
+  seenNames[key] = occ;
   seenNames[mkKey(cand)] = 1;
   return cand;
 }
