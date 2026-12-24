@@ -1,0 +1,30 @@
+#!name=NodeCheck Gemini 节点检测
+
+#!desc=功能:直接问 Google,检测策略组里每个节点能不能用 Gemini。对每个节点请求一次 gemini.google.com,返回 200 的就是可用节点,被地区校验拦住的会陷入重定向。手动点一下就跑一遍,也可以每天定时跑一次。检测完如果当前节点不可用,会自动切换到第一个可用节点;当前节点可用时不切换。
+
+#!author=坂本
+
+#!tag=节点,检测,Gemini
+
+#!homepage=https://github.com/unyu/loon-node-rename-parser
+
+#!icon=https://raw.githubusercontent.com/Loon0x00/Loon0x00.github.io/main/static/img/loon.png
+
+#!loon_version=3.5.1(983)
+
+
+[Argument]
+
+group = input,"美国手动策略",tag=策略组,desc=要检测的策略组名字,例如 美国手动策略
+
+cron = input,"0 8 * * *",tag=每天自动检测时间,desc=每天自动检测的时间,格式 分 时 日 月 周,例如 0 8 * * * 是每天 8:00
+
+auto = switch,false,tag=每天自动检测,desc=开启后每天按上面时间自动检测一次,只在发现可用节点或检测失败时通知,平时不打扰
+
+
+[Script]
+
+generic then script("https://raw.githubusercontent.com/unyu/loon-node-rename-parser/main/node-check/node-check.js", "${group}") with tag="检测 Gemini 节点", timeout=300
+
+cron ${cron} then script("https://raw.githubusercontent.com/unyu/loon-node-rename-parser/main/node-check/node-check.js", "${group}|auto") with enable=${auto}, tag="每天检测 Gemini 节点", timeout=300
+
